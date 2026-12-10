@@ -1,0 +1,13 @@
+(footprint "SOD-882D"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "PMEG2010BELD SOD-882D pin1 K. Verify geometry.")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "2e4d719c-e900-5e0a-ae97-ea022a25dd88"))
+  (fp_text value "SOD-882D" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "cfb113df-dfe5-5d63-976e-d86b7b4f679d"))
+  (pad "1" smd roundrect (at -0.55 0 0) (size 0.6 0.5) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "aff85762-4cd3-546a-b620-14fb0c0d8343"))
+  (pad "2" smd roundrect (at 0.55 0 0) (size 0.6 0.5) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "8b92d56d-7cbb-509c-8d32-3f0906e5b49a"))
+)
