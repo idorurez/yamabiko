@@ -1,0 +1,13 @@
+(footprint "C_0402"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "Capacitor 0402")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "8dc77461-35d5-55e4-b3cc-f563c1596cfc"))
+  (fp_text value "C_0402" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "67770bb1-066d-5391-be93-2a6d96ac31c5"))
+  (pad "1" smd roundrect (at -0.48 0 0) (size 0.55 0.55) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "39da600b-a512-5efb-b58e-d31d3b7ccce3"))
+  (pad "2" smd roundrect (at 0.48 0 0) (size 0.55 0.55) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "c38ae4fb-84a1-55e9-85b9-5b754d8dd3c8"))
+)
