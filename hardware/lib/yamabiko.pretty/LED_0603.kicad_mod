@@ -1,0 +1,13 @@
+(footprint "LED_0603"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "LED 0603, pad1 anode")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "1acdc114-84b2-5565-a892-06d683f1c09e"))
+  (fp_text value "LED_0603" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "cb146f47-ce18-5ee5-81b1-0a5b5c6244dd"))
+  (pad "1" smd roundrect (at -0.8 0 0) (size 0.9 0.95) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "20eadf0f-6982-5a54-9cc5-585f973f5c07"))
+  (pad "2" smd roundrect (at 0.8 0 0) (size 0.9 0.95) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "7d92a585-dc9f-513e-ab78-7787aae8c257"))
+)
