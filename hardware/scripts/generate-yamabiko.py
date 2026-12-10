@@ -2,7 +2,7 @@
 """Generate Yamabiko KiCad project files programmatically.
 
 No KiCad install is required. Output: schematic, PCB (placed, nets assigned,
-LED ring chain routed, other nets left as ratsnest), project-local symbol and
+LED ring chain routed, other nets left as ratsnest. Rev 0.2: integrated RP2040, Umiko-style support circuit), project-local symbol and
 footprint libraries. Run from anywhere: python3 generate-yamabiko.py
 Files land in the hardware/ directory that contains scripts/.
 """
@@ -22,24 +22,93 @@ def fnum(v: float) -> str:
     return s if s not in ("-0", "") else "0"
 
 # ---------------------------------------------------------------- design data
-# RP2040-Zero edge pads, physical order: 1-9 left top-to-bottom (USB at top),
-# 10-14 bottom left-to-right, 15-23 right bottom-to-top.
-ZERO_PINS = [
-    ("1", "5V"), ("2", "GND"), ("3", "3V3"), ("4", "GP29"), ("5", "GP28"),
-    ("6", "GP27"), ("7", "GP26"), ("8", "GP15"), ("9", "GP14"),
-    ("10", "GP13"), ("11", "GP12"), ("12", "GP11"), ("13", "GP10"), ("14", "GP9"),
-    ("15", "GP8"), ("16", "GP7"), ("17", "GP6"), ("18", "GP5"), ("19", "GP4"),
-    ("20", "GP3"), ("21", "GP2"), ("22", "GP1"), ("23", "GP0"),
+# Integrated RP2040 (QFN-56), Umiko-style support circuit. Pin names and
+# numbers cross-checked against the Umiko netlist (U4) and RP2040 datasheet.
+RP2040_PINS = [
+    ("1", "IOVDD"), ("2", "GPIO0"), ("3", "GPIO1"), ("4", "GPIO2"),
+    ("5", "GPIO3"), ("6", "GPIO4"), ("7", "GPIO5"), ("8", "GPIO6"),
+    ("9", "GPIO7"), ("10", "IOVDD"), ("11", "GPIO8"), ("12", "GPIO9"),
+    ("13", "GPIO10"), ("14", "GPIO11"), ("15", "GPIO12"), ("16", "GPIO13"),
+    ("17", "GPIO14"), ("18", "GPIO15"), ("19", "TESTEN"), ("20", "XTAL_IN"),
+    ("21", "XTAL_OUT"), ("22", "IOVDD"), ("23", "DVDD"), ("24", "SWCLK"),
+    ("25", "SWDIO"), ("26", "RUN"), ("27", "GPIO16"), ("28", "GPIO17"),
+    ("29", "GPIO18"), ("30", "GPIO19"), ("31", "GPIO20"), ("32", "GPIO21"),
+    ("33", "IOVDD"), ("34", "GPIO22"), ("35", "GPIO23"), ("36", "GPIO24"),
+    ("37", "GPIO25"), ("38", "GPIO26_ADC0"), ("39", "GPIO27_ADC1"),
+    ("40", "GPIO28_ADC2"), ("41", "GPIO29_ADC3"), ("42", "IOVDD"),
+    ("43", "ADC_AVDD"), ("44", "VREG_VIN"), ("45", "VREG_VOUT"),
+    ("46", "USB_DM"), ("47", "USB_DP"), ("48", "USB_VDD"), ("49", "IOVDD"),
+    ("50", "DVDD"), ("51", "QSPI_SD3"), ("52", "QSPI_SCLK"),
+    ("53", "QSPI_SD0"), ("54", "QSPI_SD2"), ("55", "QSPI_SD1"),
+    ("56", "QSPI_SS_N"), ("57", "GND_EP"),
 ]
-ZERO_NET = {
-    "5V": "+5V", "GND": "GND", "3V3": "+3V3",
-    "GP29": "SPARE_GP29", "GP28": "MIC_LED", "GP27": "KEY_MIC",
-    "GP26": "KEY_MENU", "GP15": "KEY_NEXT", "GP14": "KEY_PLAY",
-    "GP13": "KEY_PREV", "GP12": "ENC_PUSH", "GP11": "ENC_B", "GP10": "ENC_A",
-    "GP9": "LED_DATA", "GP8": "BL_PWM", "GP7": "LCD_RST", "GP6": "LCD_A0",
-    "GP5": "LCD_CS", "GP4": "SPARE_GP4", "GP3": "LCD_SI", "GP2": "LCD_SCL",
-    "GP1": "SPARE_GP1", "GP0": "SPARE_GP0",
+# GPIO assignments keep the rev 0.1 numbers where they existed.
+GPIO_NET = {
+    "GPIO2": "LCD_SCL", "GPIO3": "LCD_SI", "GPIO5": "LCD_CS",
+    "GPIO6": "LCD_A0", "GPIO7": "LCD_RST", "GPIO8": "BL_PWM",
+    "GPIO9": "LED_DATA", "GPIO10": "ENC_A", "GPIO11": "ENC_B",
+    "GPIO12": "ENC_PUSH", "GPIO13": "KEY_PREV", "GPIO14": "KEY_PLAY",
+    "GPIO15": "KEY_NEXT", "GPIO19": "VBUS_DETECT", "GPIO26_ADC0": "KEY_MENU",
+    "GPIO27_ADC1": "KEY_MIC", "GPIO28_ADC2": "MIC_LED",
 }
+RP2040_NET = {}
+for _num, _name in RP2040_PINS:
+    if _name in ("IOVDD", "ADC_AVDD", "VREG_VIN", "USB_VDD"):
+        RP2040_NET[_name] = "+3V3"
+    elif _name == "DVDD":
+        RP2040_NET[_name] = "DVDD_1V1"
+    elif _name in ("TESTEN", "GND_EP"):
+        RP2040_NET[_name] = "GND"
+    elif _name == "XTAL_IN":
+        RP2040_NET[_name] = "XTAL_IN"
+    elif _name == "XTAL_OUT":
+        RP2040_NET[_name] = "XTAL_OUT_R"
+    elif _name == "VREG_VOUT":
+        RP2040_NET[_name] = "VREG_VOUT"
+    elif _name == "USB_DM":
+        RP2040_NET[_name] = "USB_DM_MCU"
+    elif _name == "USB_DP":
+        RP2040_NET[_name] = "USB_DP_MCU"
+    elif _name == "SWCLK":
+        RP2040_NET[_name] = "SWD_CLK"
+    elif _name == "SWDIO":
+        RP2040_NET[_name] = "SWD_IO"
+    elif _name == "RUN":
+        RP2040_NET[_name] = "RUN_N"
+    elif _name.startswith("QSPI"):
+        RP2040_NET[_name] = _name
+    elif _name in GPIO_NET:
+        RP2040_NET[_name] = GPIO_NET[_name]
+    else:
+        RP2040_NET[_name] = "SPARE_" + _name.split("_")[0]
+FLASH_PINS = [("1", "CS_N"), ("2", "DO_IO1"), ("3", "IO2"), ("4", "GND"),
+              ("5", "DI_IO0"), ("6", "CLK"), ("7", "IO3"), ("8", "VCC"),
+              ("9", "GND_EP")]
+FLASH_NET = {"CS_N": "QSPI_SS_N", "DO_IO1": "QSPI_SD1", "IO2": "QSPI_SD2",
+             "GND": "GND", "DI_IO0": "QSPI_SD0", "CLK": "QSPI_SCLK",
+             "IO3": "QSPI_SD3", "VCC": "+3V3", "GND_EP": "GND"}
+LDO_PINS = [("1", "VOUT"), ("2", "GND"), ("3", "EN"), ("4", "VIN"), ("5", "TP_EP")]
+LDO_NET = {"VOUT": "+3V3", "GND": "GND", "EN": "+5V", "VIN": "+5V", "TP_EP": "GND"}
+ESD_PINS = [("1", "IO1_A"), ("2", "GND"), ("3", "IO2_A"), ("4", "IO2_B"),
+            ("5", "VBUS"), ("6", "IO1_B")]
+ESD_NET = {"IO1_A": "USB_DP_ESD", "GND": "GND", "IO2_A": "USB_DM_ESD",
+           "IO2_B": "USB_DM_CONN", "VBUS": "+5V", "IO1_B": "USB_DP_CONN"}
+SHIFTER_PINS = [("1", "VCCA"), ("2", "GND"), ("3", "A"), ("4", "B"),
+                ("5", "DIR"), ("6", "VCCB")]
+SHIFTER_NET = {"VCCA": "+3V3", "GND": "GND", "A": "LED_DATA",
+               "B": "LED_DATA_5V", "DIR": "+3V3", "VCCB": "+5V"}
+USB_PINS = [("A1", "GND"), ("A4", "VBUS"), ("A5", "CC1"), ("A6", "DP"),
+            ("A7", "DM"), ("A8", "SBU1"), ("A9", "VBUS"), ("A12", "GND"),
+            ("B1", "GND"), ("B4", "VBUS"), ("B5", "CC2"), ("B6", "DP"),
+            ("B7", "DM"), ("B8", "SBU2"), ("B9", "VBUS"), ("B12", "GND"),
+            ("S1", "SHIELD"), ("S2", "SHIELD")]
+USB_NET = {"A1": "GND", "A4": "VBUS", "A5": "USB_CC1", "A6": "USB_DP_CONN",
+           "A7": "USB_DM_CONN", "A8": "NC_USB_A8", "A9": "VBUS", "A12": "GND",
+           "B1": "GND", "B4": "VBUS", "B5": "USB_CC2", "B6": "USB_DP_CONN",
+           "B7": "USB_DM_CONN", "B8": "NC_USB_B8", "B9": "VBUS", "B12": "GND",
+           "S1": "USB_SHIELD", "S2": "USB_SHIELD"}
+XTAL_PINS = [("1", "X1"), ("2", "GND"), ("3", "X2"), ("4", "GND")]
+XTAL_NET = {"1": "XTAL_OUT_X", "2": "GND", "3": "XTAL_IN", "4": "GND"}
 # EA DOGM128-6 pin table, Display Visions datasheet p.8 (see hardware/README.md)
 DOGM_PINS = (
     [(str(i), n) for i, n in enumerate(
@@ -68,8 +137,34 @@ def comp(ref, value, symbol, footprint, pin_nets, pcb):
     COMPONENTS.append(dict(ref=ref, value=value, symbol=symbol, footprint=footprint,
                            pin_nets=pin_nets, pcb=pcb))
 
-comp("U1", "RP2040-Zero", "RP2040_Zero", "RP2040_Zero_Castellated",
-     {num: ZERO_NET[name] for num, name in ZERO_PINS}, (29.5, 12.0, 0, "B.Cu"))
+# MCU cluster on the back, under the display. USB-C at the top edge, x=63,
+# in the gap between display pin rows (end x=53.5) and the LED ring.
+comp("U1", "RP2040", "RP2040", "QFN-56-1EP_7x7_P0.4",
+     {num: RP2040_NET[name] for num, name in RP2040_PINS}, (38.0, 24.0, 0, "B.Cu"))
+comp("U2", "W25Q128JVPIQ", "W25Q128", "WSON-8_6x5",
+     {num: FLASH_NET[name] for num, name in FLASH_PINS}, (48.5, 24.0, 0, "B.Cu"))
+comp("U3", "LP5907SNX-3.3", "LP5907", "X2SON-4_1x1",
+     {num: LDO_NET[name] for num, name in LDO_PINS}, (29.0, 13.0, 0, "B.Cu"))
+comp("U4", "USBLC6-2P6", "USBLC6", "SOT-666",
+     {num: ESD_NET[name] for num, name in ESD_PINS}, (58.0, 10.0, 0, "B.Cu"))
+comp("U5", "74LVC1T45", "LVC1T45", "SOT-563",
+     {num: SHIFTER_NET[name] for num, name in SHIFTER_PINS}, (60.0, 37.0, 0, "B.Cu"))
+comp("J1", "HRO_TYPE-C-31-M-12", "USB_C", "USB_C_HRO_TYPE-C-31-M-12",
+     dict(USB_NET), (63.0, 3.6, 0, "B.Cu"))
+comp("Y1", "12MHz_2520", "Crystal_2520", "Crystal_SMD_2520-4Pin",
+     dict(XTAL_NET), (33.0, 32.0, 0, "B.Cu"))
+comp("F1", "MF-FSMF050X-2_500mA", "Polyfuse", "Fuse_0603",
+     {"1": "VBUS", "2": "VBUS_FUSED"}, (55.0, 8.0, 0, "B.Cu"))
+comp("D18", "PMEG2010BELD", "Schottky", "SOD-882D",
+     {"1": "+5V", "2": "VBUS_FUSED"}, (52.0, 8.0, 0, "B.Cu"))
+comp("SW6", "BOOTSEL", "Tact_Switch", "Tact_4x4",
+     {"1": "GND", "2": "BOOTSEL_N"}, (36.0, 44.0, 0, "B.Cu"))
+comp("SW7", "RESET_RUN", "Tact_Switch", "Tact_4x4",
+     {"1": "GND", "2": "RUN_N"}, (43.0, 44.0, 0, "B.Cu"))
+for _tp, _net, _x in [("TP1", "SWD_CLK", 50.0), ("TP2", "SWD_IO", 52.0),
+                      ("TP3", "GND", 54.0), ("TP4", "+3V3", 56.0)]:
+    comp(_tp, _net, "TestPoint", "TestPoint_Pad_D0.8",
+         {"1": _net}, (_x, 44.0, 0, "B.Cu"))
 comp("DS1", "EA_DOGM128W-6+LED55x46-A", "DOGM128", "EA_DOGM128-6",
      {num: (DOGM_NET[name] if name in DOGM_NET else f"NC_DS1_{num}") for num, name in DOGM_PINS},
      (29.5, 25.0, 90, "F.Cu"))
@@ -123,8 +218,48 @@ PASSIVES = [
     ("R6", "10k", "+3V3", "LCD_RST", (45.0, 16.0)),
     ("R7", "10k", "+3V3", "LCD_CS", (45.0, 20.0)),
     ("R8", "330R", "MIC_LED", "MIC_LED_R", (142.5, 44.5)),
-    ("R9", "330R", "LED_DATA", "LED_DATA_IN", (62.0, 40.0)),
+    ("R9", "330R", "LED_DATA_5V", "LED_DATA_IN", (62.0, 40.0)),
 ]
+# MCU support passives, values copied from Umiko (0402, JLC assembled).
+# ref, value, net1, net2, pcb xy, all back side.
+SUPPORT_0402 = [
+    ("C15", "100nF", "+3V3", "GND", (33.0, 19.0)),   # IOVDD decoupling x6
+    ("C16", "100nF", "+3V3", "GND", (43.0, 19.0)),
+    ("C17", "100nF", "+3V3", "GND", (33.0, 29.0)),
+    ("C18", "100nF", "+3V3", "GND", (43.0, 29.0)),
+    ("C19", "100nF", "+3V3", "GND", (38.0, 18.0)),
+    ("C20", "100nF", "+3V3", "GND", (38.0, 30.0)),
+    ("C21", "1uF", "+3V3", "GND", (45.0, 30.0)),     # bulk near MCU
+    ("C22", "100nF", "DVDD_1V1", "GND", (40.5, 30.0)),  # DVDD (core 1V1) x2
+    ("C23", "100nF", "DVDD_1V1", "GND", (35.5, 18.0)),
+    ("C24", "1uF", "VREG_VOUT", "GND", (41.0, 18.0)),   # core regulator out
+    ("C25", "100nF", "+3V3", "GND", (44.0, 21.0)),   # ADC_AVDD / USB_VDD area
+    ("C26", "100nF", "+3V3", "GND", (44.0, 27.0)),   # flash VCC
+    ("C27", "100nF", "+3V3", "GND", (48.5, 19.5)),   # flash VCC at U2
+    ("C28", "10uF", "+5V", "GND", (26.5, 13.0)),     # LDO input
+    ("C29", "10uF", "+3V3", "GND", (31.5, 13.0)),    # LDO output
+    ("C30", "15pF", "XTAL_IN", "GND", (31.0, 34.5)), # crystal load caps
+    ("C31", "15pF", "XTAL_OUT_X", "GND", (35.0, 34.5)),
+    ("C32", "10uF", "VBUS", "GND", (57.0, 5.0)),     # VBUS bulk
+    ("C33", "100nF", "+3V3", "GND", (58.0, 37.0)),   # level shifter VCCA
+    ("C34", "100nF", "+5V", "GND", (62.0, 37.0)),    # level shifter VCCB
+    ("R10", "27R", "USB_DP_ESD", "USB_DP_MCU", (55.0, 12.0)),  # USB series
+    ("R11", "27R", "USB_DM_ESD", "USB_DM_MCU", (55.0, 14.0)),
+    ("R12", "5.1k", "USB_CC1", "GND", (60.0, 7.0)),  # CC pull-downs
+    ("R13", "5.1k", "USB_CC2", "GND", (66.0, 7.0)),
+    ("R14", "1k", "XTAL_OUT_R", "XTAL_OUT_X", (33.0, 35.5)),  # crystal series
+    ("R15", "10k", "+3V3", "QSPI_SS_N", (48.5, 28.5)),  # flash CS pull-up
+    ("R16", "1k", "QSPI_SS_N", "BOOTSEL_N", (40.0, 44.0)),  # BOOTSEL series
+    ("R17", "10k", "+3V3", "RUN_N", (46.0, 44.0)),   # RUN pull-up
+    ("R18", "5.1k", "VBUS", "VBUS_DETECT", (57.0, 16.0)),  # VBUS detect div
+    ("R19", "10k", "VBUS_DETECT", "GND", (57.0, 18.0)),
+    ("FB1", "600R_ferrite", "USB_SHIELD", "GND", (63.0, 8.5)),  # shield to GND
+]
+for ref, val, n1, n2, (x, y) in SUPPORT_0402:
+    sym = "C" if ref.startswith("C") else "R"
+    fp = "C_0402" if sym == "C" else "R_0402"
+    comp(ref, val, sym, fp, {"1": n1, "2": n2}, (x, y, 0, "B.Cu"))
+
 # LED_DATA goes through R9: rewire D1 DIN net
 for c in COMPONENTS:
     if c["ref"] == "D1":
@@ -138,14 +273,24 @@ comp("Q1", "AO3400A", "AO3400A", "SOT-23",
      {"1": "BL_GATE", "2": "GND", "3": "BL_K"}, (28.0, 44.0, 0, "B.Cu"))
 
 SYMBOLS = {
-    "RP2040_Zero": ("U", ZERO_PINS, "Waveshare RP2040-Zero module, 20 edge GPIO, USB-C"),
+    "RP2040": ("U", RP2040_PINS, "Raspberry Pi RP2040 QFN-56, integrated, Umiko-style"),
+    "W25Q128": ("U", FLASH_PINS, "Winbond W25Q128JVPIQ 16MB QSPI flash WSON-8"),
+    "LP5907": ("U", LDO_PINS, "TI LP5907SNX-3.3 LDO X2SON-4"),
+    "USBLC6": ("U", ESD_PINS, "USBLC6-2P6 USB ESD SOT-666"),
+    "LVC1T45": ("U", SHIFTER_PINS, "74LVC1T45 level shifter SOT-563, LED data 3V3 to 5V"),
+    "USB_C": ("J", USB_PINS, "HRO TYPE-C-31-M-12 USB-C receptacle USB2.0"),
+    "Crystal_2520": ("Y", XTAL_PINS, "12MHz crystal 2520 4-pin, GND pins 2 and 4"),
+    "Polyfuse": ("F", [("1", "1"), ("2", "2")], "Bourns MF-FSMF050X-2 polyfuse 500mA 0603"),
+    "Schottky": ("D", [("1", "K"), ("2", "A")], "PMEG2010BELD Schottky SOD-882D, pin1 K"),
+    "Tact_Switch": ("SW", [("1", "1"), ("2", "2")], "4x4x1.5mm SMD tact, BOOTSEL or RESET"),
+    "TestPoint": ("TP", [("1", "1")], "SWD test pad"),
     "DOGM128": ("DS", DOGM_PINS, "EA DOGM128-6 128x64 ST7565R LCD + amber backlight"),
     "EC11_Switch": ("ENC", ENC_PINS, "EC11 vertical encoder with push switch"),
     "MX_Switch": ("SW", [("1", "1"), ("2", "2")], "MX switch in Kailh hot-swap socket"),
     "SK6812MINI_E": ("D", LED_PINS, "SK6812MINI-E reverse-mount addressable RGB LED"),
     "LED": ("D", [("1", "A"), ("2", "K")], "LED 0603"),
-    "R": ("R", [("1", "1"), ("2", "2")], "Resistor 0603"),
-    "C": ("C", [("1", "1"), ("2", "2")], "Capacitor 0603"),
+    "R": ("R", [("1", "1"), ("2", "2")], "Resistor 0603 or 0402 per footprint"),
+    "C": ("C", [("1", "1"), ("2", "2")], "Capacitor 0603 or 0402 per footprint"),
     "AO3400A": ("Q", [("1", "G"), ("2", "S"), ("3", "D")], "AO3400A N-MOSFET SOT-23"),
 }
 
@@ -264,7 +409,7 @@ def write_schematic():
   (paper "A2")
   (title_block
     (title "Yamabiko under-desk macropad")
-    (rev "0.1-generated")
+    (rev "0.2-integrated-rp2040")
     (comment 1 "Generated by hardware/scripts/generate-yamabiko.py. Connectivity by net label.")
     (comment 2 "Run ERC on first open. See hardware/README.md for assumptions."))
   (lib_symbols
@@ -282,16 +427,109 @@ SCH_UUID = "11111111-2222-4333-8444-555555555555"
 def P(num, typ, shape, x, y, w, h, drill, layers):
     return dict(num=num, typ=typ, shape=shape, x=x, y=y, w=w, h=h, drill=drill, layers=layers)
 
-def fp_zero():
+def fp_qfn56():
+    # QFN-56 7x7mm pitch 0.4, EP 3.2x3.2 (KiCad Package_DFN_QFN name in Umiko).
+    # Pin 1 top-left, numbering counter-clockwise viewed from top (front).
+    # Pad size 0.2 x 0.85, centers at +/-3.325. Approximate, verify in KiCad.
     pads = []
-    ys = [-8.89 + i * 2.54 for i in range(9)]  # -8.89 .. 11.43
-    for i in range(9):
-        pads.append(P(str(i + 1), "smd", "rect", -7.62, ys[i], 2.4, 1.2, None, "B.Cu B.Paste B.Mask"))
-    for i in range(5):
-        pads.append(P(str(10 + i), "smd", "rect", -5.08 + i * 2.54, 11.43, 1.2, 2.4, None, "B.Cu B.Paste B.Mask"))
-    for i in range(9):
-        pads.append(P(str(15 + i), "smd", "rect", 7.62, ys[8 - i], 2.4, 1.2, None, "B.Cu B.Paste B.Mask"))
+    offs = [-2.6 + i * 0.4 for i in range(14)]
+    for i, o in enumerate(offs):      # left side, top to bottom, pins 1-14
+        pads.append(P(str(i + 1), "smd", "roundrect", -3.325, o, 0.85, 0.2, None, "F.Cu F.Paste F.Mask"))
+    for i, o in enumerate(offs):      # bottom, left to right, pins 15-28
+        pads.append(P(str(15 + i), "smd", "roundrect", o, 3.325, 0.2, 0.85, None, "F.Cu F.Paste F.Mask"))
+    for i, o in enumerate(reversed(offs)):  # right, bottom to top, pins 29-42
+        pads.append(P(str(29 + i), "smd", "roundrect", 3.325, o, 0.85, 0.2, None, "F.Cu F.Paste F.Mask"))
+    for i, o in enumerate(reversed(offs)):  # top, right to left, pins 43-56
+        pads.append(P(str(43 + i), "smd", "roundrect", o, -3.325, 0.2, 0.85, None, "F.Cu F.Paste F.Mask"))
+    pads.append(P("57", "smd", "rect", 0, 0, 3.2, 3.2, None, "F.Cu F.Paste F.Mask"))
+    # EP via stitching to GND zone (thermal/electrical). Tent or plug per fab.
+    for vx in (-1.0, 0.0, 1.0):
+        for vy in (-1.0, 0.0, 1.0):
+            pads.append(P("57", "thru_hole", "circle", vx, vy, 0.55, 0.55, 0.3, "*.Cu *.Mask"))
     return pads
+
+def fp_wson8():
+    # W25Q128JVPIQ WSON-8 6x5mm class. Pitch 1.27, row spacing approx 4.9.
+    # Pad geometry approximate, verify against Winbond drawing / 0xCB footprint.
+    pads = []
+    ys = [-1.905, -0.635, 0.635, 1.905]
+    for i, y in enumerate(ys):
+        pads.append(P(str(i + 1), "smd", "roundrect", -2.45, y, 0.9, 0.45, None, "F.Cu F.Paste F.Mask"))
+    for i, y in enumerate(reversed(ys)):
+        pads.append(P(str(5 + i), "smd", "roundrect", 2.45, y, 0.9, 0.45, None, "F.Cu F.Paste F.Mask"))
+    pads.append(P("9", "smd", "rect", 0, 0, 3.4, 3.0, None, "F.Cu F.Paste F.Mask"))
+    return pads
+
+def fp_x2son4():
+    # LP5907 X2SON-4 / XDFN-4 1x1mm. Pin1 VOUT, 2 GND, 3 EN, 4 VIN, 5 TP(EP).
+    # Geometry approximate. Umiko note: JLC rotation correction +90 for this part.
+    return [P("1", "smd", "roundrect", -0.325, -0.325, 0.35, 0.35, None, "F.Cu F.Paste F.Mask"),
+            P("2", "smd", "roundrect", -0.325, 0.325, 0.35, 0.35, None, "F.Cu F.Paste F.Mask"),
+            P("3", "smd", "roundrect", 0.325, 0.325, 0.35, 0.35, None, "F.Cu F.Paste F.Mask"),
+            P("4", "smd", "roundrect", 0.325, -0.325, 0.35, 0.35, None, "F.Cu F.Paste F.Mask"),
+            P("5", "smd", "rect", 0, 0, 0.4, 0.4, None, "F.Cu F.Paste F.Mask")]
+
+def fp_sot666():
+    # USBLC6-2P6 SOT-666, pitch 0.5 approx. Pins 1 IO1, 2 GND, 3 IO2, 4 IO2, 5 VBUS, 6 IO1.
+    pads = []
+    for i, y in enumerate([-0.5, 0.0, 0.5]):
+        pads.append(P(str(i + 1), "smd", "roundrect", -0.85, y, 0.7, 0.3, None, "F.Cu F.Paste F.Mask"))
+    for i, y in enumerate([0.5, 0.0, -0.5]):
+        pads.append(P(str(4 + i), "smd", "roundrect", 0.85, y, 0.7, 0.3, None, "F.Cu F.Paste F.Mask"))
+    return pads
+
+def fp_sot563():
+    # 74LVC1T45 SOT-563 (SC-70-6), pitch 0.5 approx.
+    pads = []
+    for i, y in enumerate([-0.5, 0.0, 0.5]):
+        pads.append(P(str(i + 1), "smd", "roundrect", -0.85, y, 0.7, 0.3, None, "F.Cu F.Paste F.Mask"))
+    for i, y in enumerate([0.5, 0.0, -0.5]):
+        pads.append(P(str(4 + i), "smd", "roundrect", 0.85, y, 0.7, 0.3, None, "F.Cu F.Paste F.Mask"))
+    return pads
+
+def fp_usb_c():
+    # HRO TYPE-C-31-M-12, USB2.0 SMT receptacle. Signal pads pitch 0.5, two
+    # rows; shell legs through-hole. Geometry APPROXIMATE: verify against the
+    # 0xCB footprint Umiko uses before fab. Origin at connector center,
+    # opening toward -Y (board top edge when placed at y=3.6 on back).
+    pads = []
+    cols = [("A1", -3.25), ("A4", -2.25), ("A5", -1.25), ("A6", -0.25),
+            ("A7", 0.75), ("A8", 1.75), ("A9", 2.75), ("A12", 3.75)]
+    # simplified: A row and B row mirrored, 0.5 pitch groups; see README caveat
+    a_order = ["A1", "A4", "A5", "A6", "A7", "A8", "A9", "A12"]
+    b_order = ["B12", "B9", "B8", "B7", "B6", "B5", "B4", "B1"]
+    xs = [-2.75 + i * 0.786 for i in range(8)]
+    for name, x in zip(a_order, xs):
+        pads.append(P(name, "smd", "roundrect", round(x, 3), -1.6, 0.3, 1.2, None, "F.Cu F.Paste F.Mask"))
+    for name, x in zip(b_order, xs):
+        pads.append(P(name, "smd", "roundrect", round(x, 3), 1.6, 0.3, 1.2, None, "F.Cu F.Paste F.Mask"))
+    pads.append(P("S1", "thru_hole", "oval", -4.3, 0, 1.4, 2.2, (0.8, 1.6), "*.Cu *.Mask"))
+    pads.append(P("S2", "thru_hole", "oval", 4.3, 0, 1.4, 2.2, (0.8, 1.6), "*.Cu *.Mask"))
+    return pads
+
+def fp_crystal2520():
+    # 2520 4-pin, pads approx 0.9x0.8 at x +/-0.8, y +/-0.65. Verify drawing.
+    return [P("1", "smd", "roundrect", -0.8, -0.65, 0.9, 0.8, None, "F.Cu F.Paste F.Mask"),
+            P("2", "smd", "roundrect", -0.8, 0.65, 0.9, 0.8, None, "F.Cu F.Paste F.Mask"),
+            P("3", "smd", "roundrect", 0.8, 0.65, 0.9, 0.8, None, "F.Cu F.Paste F.Mask"),
+            P("4", "smd", "roundrect", 0.8, -0.65, 0.9, 0.8, None, "F.Cu F.Paste F.Mask")]
+
+def fp_0402():
+    return [P("1", "smd", "roundrect", -0.48, 0, 0.55, 0.55, None, "F.Cu F.Paste F.Mask"),
+            P("2", "smd", "roundrect", 0.48, 0, 0.55, 0.55, None, "F.Cu F.Paste F.Mask")]
+
+def fp_sod882d():
+    # PMEG2010BELD SOD-882D, pin1 K, pin2 A. Approx geometry, verify.
+    return [P("1", "smd", "roundrect", -0.55, 0, 0.6, 0.5, None, "F.Cu F.Paste F.Mask"),
+            P("2", "smd", "roundrect", 0.55, 0, 0.6, 0.5, None, "F.Cu F.Paste F.Mask")]
+
+def fp_tact44():
+    # 4x4x1.5mm SMD tact, 2 signal pads (Umiko C589221 class). Approx.
+    return [P("1", "smd", "roundrect", -1.6, 0, 1.2, 1.6, None, "F.Cu F.Paste F.Mask"),
+            P("2", "smd", "roundrect", 1.6, 0, 1.2, 1.6, None, "F.Cu F.Paste F.Mask")]
+
+def fp_testpoint():
+    return [P("1", "smd", "circle", 0, 0, 0.8, 0.8, None, "F.Cu F.Mask")]
 
 def fp_dogm():
     pads = []
@@ -349,7 +587,19 @@ def fp_sk6812():
             P("", "np_thru_hole", "circle", 0, 0, 2.2, 2.2, 2.2, "*.Cu *.Mask")]
 
 FOOTPRINTS = {
-    "RP2040_Zero_Castellated": ("B.Cu", fp_zero, "Waveshare RP2040-Zero castellated lands, back side, USB at -Y. Verify row spacing 15.24 and pad order against module."),
+    "QFN-56-1EP_7x7_P0.4": ("F.Cu", fp_qfn56, "RP2040 QFN-56 7x7 P0.4 EP3.2x3.2 with EP via stitching. Verify pad size vs KiCad stock footprint."),
+    "WSON-8_6x5": ("F.Cu", fp_wson8, "W25Q128JVPIQ WSON-8. Verify pad geometry vs Winbond drawing."),
+    "X2SON-4_1x1": ("F.Cu", fp_x2son4, "LP5907 X2SON-4/XDFN-4 1x1. JLC rotation +90 per Umiko note."),
+    "SOT-666": ("F.Cu", fp_sot666, "USBLC6-2P6 SOT-666. Verify pitch vs datasheet."),
+    "SOT-563": ("F.Cu", fp_sot563, "74LVC1T45 SOT-563. Verify pitch vs datasheet."),
+    "USB_C_HRO_TYPE-C-31-M-12": ("F.Cu", fp_usb_c, "HRO TYPE-C-31-M-12 APPROXIMATE geometry. Replace with 0xCB footprint from Umiko before fab."),
+    "Crystal_SMD_2520-4Pin": ("F.Cu", fp_crystal2520, "12MHz crystal 2520 4-pin. Verify pad drawing."),
+    "R_0402": ("F.Cu", fp_0402, "Resistor 0402"),
+    "C_0402": ("F.Cu", fp_0402, "Capacitor 0402"),
+    "Fuse_0603": ("F.Cu", fp_0603, "Polyfuse 0603"),
+    "SOD-882D": ("F.Cu", fp_sod882d, "PMEG2010BELD SOD-882D pin1 K. Verify geometry."),
+    "Tact_4x4": ("F.Cu", fp_tact44, "4x4x1.5 SMD tact BOOTSEL/RESET. Verify pad drawing."),
+    "TestPoint_Pad_D0.8": ("F.Cu", fp_testpoint, "SWD test pad 0.8mm"),
     "EA_DOGM128-6": ("F.Cu", fp_dogm, "EA DOGM128-6, 2 rows of 20, pitch 2.54, row spacing 43.18. Module 55x46."),
     "EC11_Switch_Vertical": ("F.Cu", fp_ec11, "EC11E vertical with push switch. Shaft approx at (0,-0.25)."),
     "MX_HotSwap_1u": ("F.Cu", lambda: fp_mx(False), "MX switch, Kailh CPG151101S11 hot-swap socket on back."),
@@ -384,7 +634,7 @@ def write_footprint_lib():
   (generator "yamabiko-generator")
   (layer "{layer}")
   (descr "{descr}")
-  (attr {"smd" if layer == "B.Cu" or "0603" in name or name == "SOT-23" else "through_hole"})
+  (attr {"through_hole" if name in ("EA_DOGM128-6", "EC11_Switch_Vertical", "MX_HotSwap_1u", "MX_HotSwap_2u_Stab") else "smd"})
   (fp_text reference "REF**" (at 0 -3 0) (layer "{'B.SilkS' if layer == 'B.Cu' else 'F.SilkS'}")
     (effects (font (size 1 1) (thickness 0.15))) (uuid "{U()}"))
   (fp_text value "{name}" (at 0 3 0) (layer "{'B.Fab' if layer == 'B.Cu' else 'F.Fab'}")
@@ -502,7 +752,7 @@ def write_pcb():
     silk = []
     for text, x, y in [("YAMABIKO", 76.5, 47.5), ("PREV", 103.925, 6.5), ("PLAY", 122.975, 6.5),
                        ("NEXT", 142.025, 6.5), ("MENU", 103.925, 25.0), ("MIC", 132.5, 25.0),
-                       ("USB", 29.5, 2.0)]:
+                       ("USB", 63.0, 9.5)]:
         silk.append(f'  (gr_text "{text}" (at {fnum(x)} {fnum(y)} 0) (layer "F.SilkS") '
                     f'(uuid "{U()}") (effects (font (size 1.2 1.2) (thickness 0.18))))')
     # knob and ring guide circles, display viewing-area rectangle on silk
@@ -529,7 +779,7 @@ def write_pcb():
   (generator_version "1.0")
   (general (thickness 1.6) (legacy_teardrops no))
   (paper "A3")
-  (title_block (title "Yamabiko under-desk macropad") (rev "0.1-generated")
+  (title_block (title "Yamabiko under-desk macropad") (rev "0.2-integrated-rp2040")
     (comment 1 "Placed, nets assigned, LED chain routed. Other nets unrouted. Run DRC."))
   (layers
     (0 "F.Cu" signal) (2 "B.Cu" signal)
@@ -606,6 +856,50 @@ def write_project_files():
         '  (lib (name "yamabiko")(type "KiCad")(uri "${KIPRJMOD}/lib/yamabiko.pretty")'
         '(options "")(descr "Yamabiko project footprints"))\n)\n')
 
+
+def write_preview():
+    """Placement sanity render. Optional: needs Pillow, skips cleanly without."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        print("preview skipped: Pillow not available")
+        return
+    S = 8
+    img = Image.new("RGB", (int(BOARD_W * S) + 20, int(BOARD_H * S) + 20), "white")
+    d = ImageDraw.Draw(img)
+    def xy(x, y):
+        return (10 + x * S, 10 + y * S)
+    d.rounded_rectangle([xy(0, 0), xy(BOARD_W, BOARD_H)], radius=3 * S, outline="black", width=2)
+    # display module + viewing area
+    d.rectangle([xy(2, 2), xy(57, 48)], outline="orange", width=2)
+    d.rectangle([xy(4, 9.5), xy(55, 40.5)], fill=(240, 180, 80))
+    d.text(xy(6, 23), "DOGM128 55x46", fill="black")
+    # MCU cluster on back (dashed blue)
+    for (x, y, w, h, label) in [(34.5, 20.5, 7, 7, "RP2040"), (45.5, 21.5, 6, 5, "FLASH"),
+                                (28.5, 12.5, 1, 1, ""), (31.5, 30.5, 3, 2, "XTAL"),
+                                (58.5, 0, 9, 7.2, "USB-C")]:
+        d.rectangle([xy(x, y), xy(x + w, y + h)], outline="blue", width=2)
+        if label:
+            d.text(xy(x + 0.3, y + 0.3), label, fill="blue")
+    d.text(xy(24, 16), "MCU cluster (back)", fill="blue")
+    # knob + ring
+    d.ellipse([xy(KNOB[0] - 16, KNOB[1] - 16), xy(KNOB[0] + 16, KNOB[1] + 16)], outline="purple", width=2)
+    d.ellipse([xy(KNOB[0] - 12, KNOB[1] - 12), xy(KNOB[0] + 12, KNOB[1] + 12)], outline="black", width=2)
+    for c in COMPONENTS:
+        if c["symbol"] == "SK6812MINI_E":
+            x, y = c["pcb"][0], c["pcb"][1]
+            d.ellipse([xy(x - 1.6, y - 1.6), xy(x + 1.6, y + 1.6)], fill="purple")
+    d.text(xy(KNOB[0] - 8, KNOB[1] - 1), "24mm knob", fill="black")
+    # keys
+    for ref, val, net, x, y, fp in KEYS:
+        w = 38.1 if "2u" in val else 19.05
+        d.rectangle([xy(x - w / 2, y - 9.525), xy(x + w / 2, y + 9.525)], outline="black", width=2)
+        d.text(xy(x - w / 2 + 1, y - 1), val, fill="black")
+    for x, y in [(4, 4), (149, 4), (4, 46), (149, 46)]:
+        d.ellipse([xy(x - 1.1, y - 1.1), xy(x + 1.1, y + 1.1)], outline="red", width=2)
+    img.save(HW / "placement-preview.png")
+    print("preview written")
+
 if __name__ == "__main__":
     LIB.mkdir(parents=True, exist_ok=True)
     write_symbol_lib()
@@ -613,4 +907,5 @@ if __name__ == "__main__":
     write_schematic()
     write_pcb()
     write_project_files()
+    write_preview()
     print(f"generated in {HW}: {len(COMPONENTS)} components, {len(NETS)} nets")
