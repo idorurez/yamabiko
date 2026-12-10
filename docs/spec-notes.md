@@ -60,3 +60,12 @@ Rejected along the way: two-row layouts (ugly), centered 4-key bar (wasted verti
 - Mic behavior: toggle vs push-to-talk vs push-to-mute.
 - Case angle, section sculpting, display bezel, ring diffuser.
 - Mockup test before PCB: printed faceplate, real switches, 30 blind trials per key, mic errors over 1 in 30 fails the layout.
+
+## Ring behavior, decided 2026-12-09
+
+16 LEDs kept. Dim idle, arc only while turning:
+- Idle: ring off except one dim segment for mic state, amber live / red muted, about 5-10% brightness.
+- Turning: volume arc at moderate amber, about 30%, fades after about 1 second.
+- Speaker mute: short red segment, brief.
+- Frosted diffuser ring over the LEDs so it reads as a soft arc, not dots.
+- Firmware brightness cap mandatory for current budget.
