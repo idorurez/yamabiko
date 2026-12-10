@@ -1,0 +1,13 @@
+(footprint "Tact_4x4"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "4x4x1.5 SMD tact BOOTSEL/RESET. Verify pad drawing.")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "57916e63-45bc-5cd4-90e8-96d869673036"))
+  (fp_text value "Tact_4x4" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "37af1ab7-2ef9-50b7-9551-de72b68d4697"))
+  (pad "1" smd roundrect (at -1.6 0 0) (size 1.2 1.6) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "c9338e42-e4c0-5dfc-aa19-22c72d850a91"))
+  (pad "2" smd roundrect (at 1.6 0 0) (size 1.2 1.6) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "54154e87-7401-56a2-87bf-c1437113a777"))
+)
