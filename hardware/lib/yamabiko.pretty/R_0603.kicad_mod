@@ -1,0 +1,13 @@
+(footprint "R_0603"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "Resistor 0603")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "813049be-2a1a-5361-b032-0ab0e7bdb6c8"))
+  (fp_text value "R_0603" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "2ebbf02b-9fd7-542e-bacf-ba6b42908d2d"))
+  (pad "1" smd roundrect (at -0.8 0 0) (size 0.9 0.95) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "a417248f-86b4-588b-8921-0cf32b8eadd5"))
+  (pad "2" smd roundrect (at 0.8 0 0) (size 0.9 0.95) (layers F.Cu F.Paste F.Mask) (roundrect_rratio 0.25) (uuid "46915064-21a3-58b7-8a42-721d6ecc87cb"))
+)
