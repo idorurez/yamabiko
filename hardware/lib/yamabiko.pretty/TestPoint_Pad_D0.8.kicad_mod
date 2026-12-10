@@ -1,0 +1,12 @@
+(footprint "TestPoint_Pad_D0.8"
+  (version 20240108)
+  (generator "yamabiko-generator")
+  (layer "F.Cu")
+  (descr "SWD test pad 0.8mm")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -3 0) (layer "F.SilkS")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "eaf3db42-9b3f-5acb-9f77-47100f04dbd3"))
+  (fp_text value "TestPoint_Pad_D0.8" (at 0 3 0) (layer "F.Fab")
+    (effects (font (size 1 1) (thickness 0.15))) (uuid "6539f3a6-4c6a-5a6c-a638-f091ed9c2f7d"))
+  (pad "1" smd circle (at 0 0 0) (size 0.8 0.8) (layers F.Cu F.Mask) (uuid "05e835a8-ab10-53fe-b451-847b78d4eafe"))
+)
