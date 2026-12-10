@@ -75,6 +75,30 @@ for n in find_all(sch, "no_connect"):
 print(f"schematic file: {len(file_wires)} wires, {len(file_junctions)} junctions, "
       f"{len(file_noconns)} no-connects, 0 labels")
 
+# KiCad load-format rules kicad-cli rejects outright (found via real KiCad 10):
+# wires are strictly 2-point segments, and symbol units other than _0_1 hold
+# pins only (no graphic items, no "polygon" token in symbol defs at all).
+bad_wires = [w for w in file_wires if len(w) != 2]
+if bad_wires:
+    errors.append(f"schematic: {len(bad_wires)} wire(s) not 2-point segments, "
+                  f"e.g. {bad_wires[0]} (KiCad refuses to load)")
+for node in find_all(sch, "lib_symbols"):
+    for _sym in node[1:]:
+        if not (isinstance(_sym, list) and _sym and _sym[0] == "symbol"):
+            continue
+        for _unit in _sym[1:]:
+            if not (isinstance(_unit, list) and _unit and _unit[0] == "symbol"):
+                continue
+            _uname = _unit[1].strip('"')
+            for _item in _unit[1:]:
+                if isinstance(_item, list) and _item and _item[0] == "polygon":
+                    errors.append(f"schematic symbol {_sym[1]}: polygon graphic "
+                                  f"(KiCad symbol parser rejects it)")
+                if (isinstance(_item, list) and _item and _uname.endswith("_1_1")
+                        and _item[0] in ("polyline", "rectangle", "circle", "arc")):
+                    errors.append(f"schematic symbol {_sym[1]}: graphic {_item[0]} "
+                                  f"in pin unit {_uname} (KiCad refuses to load)")
+
 # PCB pad nets vs design data
 pcb = trees["yamabiko.kicad_pcb"]
 pcb_refs = {}

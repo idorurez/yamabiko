@@ -931,13 +931,13 @@
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "PWR_N_0_1"
       (polyline (pts (xy 0 2.54) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy -2.54 0) (xy 2.54 0) (xy 0 -2.54) (xy -2.54 0))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "PWR_N_1_1"
       (pin power_in line (at 0 2.54 270) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy -2.54 0) (xy 2.54 0) (xy 0 -2.54))
-        (stroke (width 0.254) (type default)) (fill (type none))))))
+        (number "1" (effects (font (size 1.27 1.27)))))))
   (symbol "PWR_S" (power) (pin_names (offset 0.254))
     (exclude_from_sim no) (in_bom no) (on_board no)
     (property "Reference" "#PWR" (at 0 -3.81 0)
@@ -952,13 +952,13 @@
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "PWR_S_0_1"
       (polyline (pts (xy 0 -2.54) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy -2.54 0) (xy 2.54 0) (xy 0 2.54) (xy -2.54 0))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "PWR_S_1_1"
       (pin power_in line (at 0 -2.54 90) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy -2.54 0) (xy 2.54 0) (xy 0 2.54))
-        (stroke (width 0.254) (type default)) (fill (type none))))))
+        (number "1" (effects (font (size 1.27 1.27)))))))
   (symbol "PWR_E" (power) (pin_names (offset 0.254))
     (exclude_from_sim no) (in_bom no) (on_board no)
     (property "Reference" "#PWR" (at 3.81 0 0)
@@ -973,13 +973,13 @@
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "PWR_E_0_1"
       (polyline (pts (xy 2.54 0) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy 0 -2.54) (xy 0 2.54) (xy -2.54 0) (xy 0 -2.54))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "PWR_E_1_1"
       (pin power_in line (at 2.54 0 180) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy 0 -2.54) (xy 0 2.54) (xy -2.54 0))
-        (stroke (width 0.254) (type default)) (fill (type none))))))
+        (number "1" (effects (font (size 1.27 1.27)))))))
   (symbol "PWR_W" (power) (pin_names (offset 0.254))
     (exclude_from_sim no) (in_bom no) (on_board no)
     (property "Reference" "#PWR" (at -3.81 0 0)
@@ -994,13 +994,13 @@
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "PWR_W_0_1"
       (polyline (pts (xy -2.54 0) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy 0 -2.54) (xy 0 2.54) (xy 2.54 0) (xy 0 -2.54))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "PWR_W_1_1"
       (pin power_in line (at -2.54 0 0) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy 0 -2.54) (xy 0 2.54) (xy 2.54 0))
-        (stroke (width 0.254) (type default)) (fill (type none))))))
+        (number "1" (effects (font (size 1.27 1.27)))))))
   (symbol "C_mir"
     (pin_names (offset 0.254))
     (exclude_from_sim no) (in_bom yes) (on_board yes)

@@ -397,13 +397,13 @@ def power_def(name, flip):
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "{name}_0_1"
       (polyline (pts (xy 0 {fnum(2.54 * s)}) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy -2.54 0) (xy 2.54 0) (xy 0 {fnum(-2.54 * s)}) (xy -2.54 0))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "{name}_1_1"
       (pin power_in line (at 0 {fnum(2.54 * s)} {90 if flip else 270}) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy -2.54 0) (xy 2.54 0) (xy 0 {fnum(-2.54 * s)}))
-        (stroke (width 0.254) (type default)) (fill (type none))))))'''
+        (number "1" (effects (font (size 1.27 1.27)))))))'''
 
 def power_side_def(name, east):
     """Sideways power symbol: connection on the east/west edge, body inward."""
@@ -422,13 +422,13 @@ def power_side_def(name, east):
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "{name}_0_1"
       (polyline (pts (xy {fnum(2.54 * s)} 0) (xy 0 0))
+        (stroke (width 0.254) (type default)) (fill (type none)))
+      (polyline (pts (xy 0 -2.54) (xy 0 2.54) (xy {fnum(-2.54 * s)} 0) (xy 0 -2.54))
         (stroke (width 0.254) (type default)) (fill (type none))))
     (symbol "{name}_1_1"
       (pin power_in line (at {fnum(2.54 * s)} 0 {180 if east else 0}) (length 0)
         (name "PWR" (effects (font (size 1.27 1.27))))
-        (number "1" (effects (font (size 1.27 1.27))))
-      (polygon (pts (xy 0 -2.54) (xy 0 2.54) (xy {fnum(-2.54 * s)} 0))
-        (stroke (width 0.254) (type default)) (fill (type none))))))'''
+        (number "1" (effects (font (size 1.27 1.27)))))))'''
 
 def write_symbol_lib():
     defs = []
@@ -871,11 +871,13 @@ def write_schematic():
             router.add(poly, net)
             wires.append((poly, net))
 
-    # junctions wherever 3+ wires/pins meet
+    # junctions wherever 3+ segment endpoints/pins meet (file geometry:
+    # each polyline corner is two segment endpoints after the 2-point split)
     degree = {}
     for poly, _net in wires:
-        for v in poly:
-            degree[_rk(v)] = degree.get(_rk(v), 0) + 1
+        for a, b in zip(poly, poly[1:]):
+            degree[_rk(a)] = degree.get(_rk(a), 0) + 1
+            degree[_rk(b)] = degree.get(_rk(b), 0) + 1
     for p in pinmap:
         degree[p] = degree.get(p, 0) + 1
     junctions = sorted([p for p, d in degree.items() if d >= 3])
@@ -943,8 +945,9 @@ def write_schematic():
     (instances (project "yamabiko"
       (path "/{SCH_UUID}" (reference "{p["ref"]}") (unit 1)))))''')
     for poly, _net in wires:
-        pts = " ".join(f"(xy {fnum(x)} {fnum(y)})" for x, y in poly)
-        items.append(f'''  (wire (pts {pts})
+        # KiCad schematic wires are strictly 2-point segments: split polylines
+        for (x1, y1), (x2, y2) in zip(poly, poly[1:]):
+            items.append(f'''  (wire (pts (xy {fnum(x1)} {fnum(y1)}) (xy {fnum(x2)} {fnum(y2)}))
     (stroke (width 0) (type default)) (uuid "{U()}"))''')
     for x, y in junctions:
         items.append(f'''  (junction (at {fnum(x)} {fnum(y)}) (diameter 0)
