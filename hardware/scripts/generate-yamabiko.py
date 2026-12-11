@@ -132,7 +132,7 @@ DOGM_NET = {
 }
 ENC_PINS = [("1", "A"), ("2", "C"), ("3", "B"), ("4", "SW1"), ("5", "SW2"), ("6", "MP")]
 ENC_NET = {"A": "ENC_A", "C": "GND", "B": "ENC_B", "SW1": "ENC_PUSH", "SW2": "GND", "MP": "GND"}
-LED_PINS = [("1", "VDD"), ("2", "DOUT"), ("3", "GND"), ("4", "DIN")]
+LED_PINS = [("1", "VDD"), ("2", "DOUT"), ("3", "VSS"), ("4", "DIN")]
 N_RING = 16
 
 # component list: ref, value, symbol, footprint, {pin_number: net}, pcb (x, y, rot, layer)
@@ -269,7 +269,7 @@ for c in COMPONENTS:
     if c["ref"] == "D1":
         c["pin_nets"]["4"] = "LED_DATA_IN"
 for ref, val, n1, n2, (x, y) in PASSIVES:
-    sym = "C" if ref.startswith("C") else "R"
+    sym = "Ferrite" if ref == "FB1" else ("C" if ref.startswith("C") else "R")
     fp = "C_0603" if sym == "C" else "R_0603"
     layer = "F.Cu" if ref == "R8" else "B.Cu"
     comp(ref, val, sym, fp, {"1": n1, "2": n2}, (x, y, 0, layer))
@@ -293,6 +293,7 @@ SYMBOLS = {
     "MX_Switch": ("SW", [("1", "1"), ("2", "2")], "MX switch in Kailh hot-swap socket"),
     "SK6812MINI_E": ("D", LED_PINS, "SK6812MINI-E reverse-mount addressable RGB LED"),
     "LED": ("D", [("1", "A"), ("2", "K")], "LED 0603"),
+    "Ferrite": ("FB", [("1", "1"), ("2", "2")], "Ferrite bead"),
     "R": ("R", [("1", "1"), ("2", "2")], "Resistor 0603 or 0402 per footprint"),
     "C": ("C", [("1", "1"), ("2", "2")], "Capacitor 0603 or 0402 per footprint"),
     "AO3400A": ("Q", [("1", "G"), ("2", "S"), ("3", "D")], "AO3400A N-MOSFET SOT-23"),
@@ -307,6 +308,15 @@ SYM_NLEFT = {"W25Q128_mir": 4}  # exact-mirror left counts (odd pin totals)
 
 def symbol_geometry(pins, sym=None):
     """Return (half_w, half_h, {pin_number: (x, y, angle)}) in symbol coords (y up)."""
+    # 2-pin R/C use the stock KiCad Device:R / Device:C body artwork (rotated
+    # to horizontal pins, as KiCad places them), not a generic square box.
+    # Pin endpoints stay at +/-5.08 (stock is +/-3.81; leads are drawn longer)
+    # so the routed placement/stub tuning is untouched. Mirrored variants list
+    # pins swapped, so pins[0] is always the west pin here.
+    _base = (sym or "").removesuffix("_mir")
+    if _base in ("R", "C") and len(pins) == 2:
+        hw, hh = (2.54, 1.016) if _base == "R" else (0.762, 2.032)
+        return hw, hh, {pins[0][0]: (-5.08, 0, 0), pins[1][0]: (5.08, 0, 180)}
     nl = SYM_NLEFT.get(sym, (len(pins) + 1) // 2) if sym else (len(pins) + 1) // 2
     left = pins[:nl]
     right = pins[nl:]
@@ -342,12 +352,160 @@ for _m in re.finditer(
 assert len(RP2040_POS) == 57, f"RP2040 import has {len(RP2040_POS)} pins, want 57"
 RP2040_HALF = (20.32, 44.45)  # pin extents, for text placement
 
+# SK6812MINI-E symbol imported from the same 0xCB library (addressable RGB LED,
+# VDD top / DOUT east / VSS bottom / DIN west). Pin NUMBERS match the datasheet
+# so the net map transfers untouched; footprint default points at Yamabiko's.
+SK6812_DEF = (pathlib.Path(__file__).resolve().parent / "sk6812-0xcb.sym.inc").read_text()
+SK6812_POS = {}
+for _m in re.finditer(
+        r'\(pin \S+ \S+ \(at ([\d.\-]+) ([\d.\-]+) (\d+)\)[^\n]*\n\s*'
+        r'\(name "[^"]*"[^\n]*\n\s*\(number "([^"]+)"', SK6812_DEF):
+    SK6812_POS[_m.group(4)] = (float(_m.group(1)), float(_m.group(2)), int(_m.group(3)))
+assert len(SK6812_POS) == 4, f"SK6812 import has {len(SK6812_POS)} pins, want 4"
+SK6812_HALF = (5.08, 5.08)  # 10.16mm box, for text placement and body checks
+
+
+def _mirror_sk6812_def():
+    """Horizontally mirrored SK6812MINI-E def for the westward bottom ring row
+    (DIN east, DOUT west): negate every x, flip E/W pin angles and text."""
+    d = SK6812_DEF
+    d = d.replace("(justify left", "(justify \x00L").replace(
+        "(justify right", "(justify left").replace("(justify \x00L", "(justify right")
+    out = []
+    for _m in re.finditer(r'\(at (-?[\d.]+) (-?[\d.]+)( \d+)?\)|'
+                          r'\(xy (-?[\d.]+) (-?[\d.]+)\)|'
+                          r'\(center (-?[\d.]+) (-?[\d.]+)\)|'
+                          r'\(start (-?[\d.]+) (-?[\d.]+)\)|'
+                          r'\(end (-?[\d.]+) (-?[\d.]+)\)', d):
+        out.append(_m)
+    parts, last = [], 0
+    for _m in out:
+        parts.append(d[last:_m.start()])
+        g = _m.groups()
+        if g[0] is not None and g[2] is not None and g[2].strip():
+            ang = {"0": "180", "180": "0"}.get(g[2].strip(), g[2].strip())
+            parts.append(f"(at {fnum(-float(g[0]))} {g[1]} {ang})")
+        elif g[0] is not None:
+            parts.append(f"(at {fnum(-float(g[0]))} {g[1]})")
+        elif g[3] is not None:
+            parts.append(f"(xy {fnum(-float(g[3]))} {g[4]})")
+        elif g[5] is not None:
+            parts.append(f"(center {fnum(-float(g[5]))} {g[6]})")
+        elif g[7] is not None:
+            parts.append(f"(start {fnum(-float(g[7]))} {g[8]})")
+        else:
+            parts.append(f"(end {fnum(-float(g[9]))} {g[10]})")
+        last = _m.end()
+    parts.append(d[last:])
+    d = "".join(parts)
+    d = d.replace("SK6812MINI-E_0_0", "SK6812MINI_E_mir_0_0")
+    d = d.replace("SK6812MINI-E_0_1", "SK6812MINI_E_mir_0_1")
+    d = d.replace("SK6812MINI-E_1_1", "SK6812MINI_E_mir_1_1")
+    return d
+
 def symbol_def(name, prefix, pins, descr, footprint="", unit_base=None, sym=None):
     # Embedded schematic defs carry the lib prefix on the parent
     # ("yamabiko:RP2040") but KiCad requires unit children WITHOUT it
     # ("RP2040_0_1"), else load fails with "invalid symbol unit name prefix".
     ub = unit_base or name
     hw, hh, pos = symbol_geometry(pins, sym or name.split(":")[-1])
+    _base = name.split(":")[-1].removesuffix("_mir")
+    if _base in ("R", "C") and len(pins) == 2:
+        # Stock KiCad Device:R / Device:C artwork (see symbol_geometry).
+        _plen = 2.54 if _base == "R" else 4.318  # endpoint to body/plate edge
+        _pins = []
+        for num, _pname in pins:
+            x, y, ang = pos[num]
+            _pins.append(
+                f'      (pin passive line (at {fnum(x)} {fnum(y)} {ang}) (length {_plen})\n'
+                f'        (name "" (effects (font (size 1.27 1.27))))\n'
+                f'        (number "{num}" (effects (font (size 1.27 1.27)))))')
+        if _base == "R":
+            _gfx = ('      (rectangle (start -2.54 1.016) (end 2.54 -1.016)\n'
+                    '        (stroke (width 0.254) (type default)) (fill (type none)))')
+        else:
+            _gfx = ('      (polyline (pts (xy -0.762 -2.032) (xy -0.762 2.032))\n'
+                    '        (stroke (width 0.508) (type default)) (fill (type none)))\n'
+                    '      (polyline (pts (xy 0.762 -2.032) (xy 0.762 2.032))\n'
+                    '        (stroke (width 0.508) (type default)) (fill (type none)))')
+        return f'''  (symbol "{name}"
+    (pin_names (offset 0.254))
+    (exclude_from_sim no) (in_bom yes) (on_board yes)
+    (property "Reference" "{prefix}" (at 0 {fnum(hh + 1.27)} 0)
+      (effects (font (size 1.27 1.27))))
+    (property "Value" "{ub}" (at 0 {fnum(-hh - 1.27)} 0)
+      (effects (font (size 1.27 1.27))))
+    (property "Footprint" "{footprint}" (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Datasheet" "" (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "{descr}" (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes)))
+    (symbol "{ub}_0_1"
+{_gfx})
+    (symbol "{ub}_1_1"
+{chr(10).join(_pins)}))'''
+    # Proper artwork for non-IC parts (stock KiCad glyphs, pin geometry
+    # unchanged): switches, LED/diode, fuse/ferrite, crystal, testpoint,
+    # MOSFET, addressable LED, encoder. ICs/modules keep the standard box.
+    _STROKE = '(stroke (width 0.254) (type default)) (fill (type none))'
+    _ARTWORK = {
+        "MX_Switch": (
+            f'      (circle (center -1.27 0) (radius 0.635)\n        {_STROKE})\n'
+            f'      (circle (center 1.27 0) (radius 0.635)\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.27 0) (xy 1.27 1.524))\n        {_STROKE})'),
+        "Tact_Switch": (
+            f'      (circle (center -1.27 0) (radius 0.635)\n        {_STROKE})\n'
+            f'      (circle (center 1.27 0) (radius 0.635)\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.27 1.016) (xy 1.27 1.016))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 0 1.016) (xy 0 1.905))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.016 1.905) (xy 1.016 1.905))\n        {_STROKE})'),
+        "LED": (
+            f'      (polyline (pts (xy -1.27 -1.905) (xy -1.27 1.905) (xy 1.27 0) (xy -1.27 -1.905))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 1.27 -1.905) (xy 1.27 1.905))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -0.254 1.651) (xy 1.016 2.54))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.524 1.651) (xy -0.254 2.54))\n        {_STROKE})'),
+        "Polyfuse": (
+            f'      (rectangle (start -2.54 1.016) (end 2.54 -1.016)\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -2.54 0) (xy 2.54 0))\n        {_STROKE})'),
+        "Ferrite": (
+            '      (rectangle (start -2.54 1.016) (end 2.54 -1.016)\n'
+            '        (stroke (width 0.254) (type default)) (fill (type background)))\n'
+            f'      (polyline (pts (xy -0.847 -1.016) (xy -0.847 1.016))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 0.847 -1.016) (xy 0.847 1.016))\n        {_STROKE})'),
+        "TestPoint": (
+            f'      (polyline (pts (xy -2.54 0) (xy -1.27 0))\n        {_STROKE})\n'
+            f'      (circle (center 0 0) (radius 1.27)\n        {_STROKE})\n'
+            f'      (circle (center 0 0) (radius 0.318)\n        {_STROKE})'),
+        "Crystal_2520": (
+            f'      (rectangle (start -1.016 2.54) (end 1.016 -2.54)\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.778 -2.54) (xy -1.778 2.54))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 1.778 -2.54) (xy 1.778 2.54))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -2.54 0) (xy -1.778 0))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 1.778 0) (xy 2.54 0))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -2.54 -2.54) (xy -1.778 -2.54))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 1.778 -2.54) (xy 2.54 -2.54))\n        {_STROKE})'),
+        "AO3400A": (
+            f'      (polyline (pts (xy -2.54 0) (xy -1.27 0))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.27 -1.27) (xy -1.27 1.27))\n        {_STROKE})\n'
+            '      (polyline (pts (xy 0.508 -2.032) (xy 0.508 2.032))\n'
+            '        (stroke (width 0.508) (type default)) (fill (type none)))\n'
+            f'      (polyline (pts (xy 0.508 1.27) (xy 2.54 1.27) (xy 2.54 0))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 0.508 -1.27) (xy -2.54 -2.54))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy -1.016 -1.778) (xy -0.254 -1.524) (xy -0.889 -1.016) (xy -1.016 -1.778))\n        {_STROKE})'),
+        "EC11_Switch": (
+            '      (rectangle (start -5.08 5.08) (end 5.08 -5.08)\n'
+            '        (stroke (width 0.254) (type default)) (fill (type background)))\n'
+            f'      (circle (center 0 0) (radius 2.032)\n        {_STROKE})\n'
+            f'      (polyline (pts (xy 3.048 0) (xy 5.08 2.032))\n        {_STROKE})'),
+    }
+    if _base == "Schottky":
+        _d = 1 if pins[0][1] == "A" else -1  # triangle points at the K pin
+        _ARTWORK["Schottky"] = (
+            f'      (polyline (pts (xy {fnum(-_d * 1.27)} -1.905) (xy {fnum(-_d * 1.27)} 1.905) (xy {fnum(_d * 1.27)} 0) (xy {fnum(-_d * 1.27)} -1.905))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy {fnum(_d * 1.27)} -1.905) (xy {fnum(_d * 1.27)} 1.905))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy {fnum(_d * 1.27)} 1.905) (xy {fnum(_d * 1.905)} 1.397))\n        {_STROKE})\n'
+            f'      (polyline (pts (xy {fnum(_d * 1.27)} -1.905) (xy {fnum(_d * 1.905)} -1.397))\n        {_STROKE})')
     pin_lines = []
     ptypes = PIN_TYPES.get(name.split(":")[-1].removesuffix("_mir"), {})
     for num, pname in pins:
@@ -371,8 +529,7 @@ def symbol_def(name, prefix, pins, descr, footprint="", unit_base=None, sym=None
     (property "Description" "{descr}" (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
     (symbol "{ub}_0_1"
-      (rectangle (start {fnum(-hw)} {fnum(hh)}) (end {fnum(hw)} {fnum(-hh)})
-        (stroke (width 0.254) (type default)) (fill (type background))))
+{_ARTWORK.get(_base, f'      (rectangle (start {fnum(-hw)} {fnum(hh)}) (end {fnum(hw)} {fnum(-hh)})' + chr(10) + '        (stroke (width 0.254) (type default)) (fill (type background)))')})
     (symbol "{ub}_1_1"
 {chr(10).join(pin_lines)}))'''
 
@@ -383,7 +540,8 @@ for c in COMPONENTS:
 def power_def(name, flip):
     """Ground (flip=False, connection on top) or VCC (flip=True, on bottom)."""
     s = -1 if flip else 1
-    return f'''  (symbol "{name}" (power) (pin_names (offset 0.254))
+    return f'''  (symbol "{name}" (power) (pin_numbers (hide yes))
+    (pin_names (offset 0) (hide yes))
     (exclude_from_sim no) (in_bom no) (on_board no)
     (property "Reference" "#PWR" (at 0 {fnum(3.81 * s)} 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
@@ -408,7 +566,8 @@ def power_def(name, flip):
 def power_side_def(name, east):
     """Sideways power symbol: connection on the east/west edge, body inward."""
     s = 1 if east else -1
-    return f'''  (symbol "{name}" (power) (pin_names (offset 0.254))
+    return f'''  (symbol "{name}" (power) (pin_numbers (hide yes))
+    (pin_names (offset 0) (hide yes))
     (exclude_from_sim no) (in_bom no) (on_board no)
     (property "Reference" "#PWR" (at {fnum(3.81 * s)} 0 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
@@ -487,11 +646,12 @@ SCH_POS = {
     "R8": (259.08, 193.04), "D17": (279.4, 193.04),
     "R18": (259.08, 161.29), "R19": (269.24, 171.45),
     "U5": (246.38, 172.72), "R9": (266.7, 175.26),
-    # top rows: supply decoupling (power stubs only), 20.32 pitch so that
-    # neighbor L-stub out-legs never meet
-    "C15": (157.48, 57.15), "C16": (177.8, 57.15), "C17": (198.12, 57.15),
-    "C18": (218.44, 57.15), "C19": (238.76, 57.15), "C20": (259.08, 57.15),
-    "C21": (279.4, 57.15), "C25": (299.72, 57.15),
+    # IOVDD decoupling bank (+3V3, 6x100n + 1u bulk + ADC/USB 100n), Umiko-style:
+    # one row just north of U1's top edge (~18 off the pins), 12.7 pitch, so
+    # each cap sits by the rail it decouples instead of 50 away in the bulk row
+    "C21": (109.22, 90.17), "C15": (121.92, 90.17), "C16": (134.62, 90.17),
+    "C17": (147.32, 90.17), "C18": (160.02, 90.17), "C19": (172.72, 90.17),
+    "C20": (185.42, 90.17), "C25": (198.12, 90.17),
     "C10": (162.56, 77.47), "C11": (182.88, 77.47), "C33": (203.2, 77.47),
     "C28": (223.52, 77.47), "C29": (243.84, 77.47), "C12": (264.16, 77.47),
     "C13": (284.48, 77.47), "C14": (304.8, 77.47), "C34": (325.12, 77.47),
@@ -510,7 +670,7 @@ for _i in range(9, 17):
 # (base name + "_mir") with swapped pin halves. Same pin numbers, same nets.
 MIRROR = {"R14", "C30", "C24", "U4", "FB1", "D18", "U2", "C4", "C5", "C6",
           "C7", "C8", "C9", "R1", "R2", "R3", "R5", "R6", "R7", "R16",
-          } | {f"D{i}" for i in range(1, 9)}
+          } | {f"D{i}" for i in range(9, 17)}
 _COMP_BY_REF = {c["ref"]: c for c in COMPONENTS}
 for _ref in sorted(MIRROR):
     _base = _COMP_BY_REF[_ref]["symbol"]
@@ -556,16 +716,14 @@ NET_VIAS = {
     "LCD_CAP1P": [(213.36, 109.22)],
     "LCD_CAP2P": [(213.36, 99.06)],
     "LCD_SCL": [(220.98, 107.95), (228.6, 113.03)],
-    "LCD_CAP3P": [(213.36, 114.3)],
+    "LCD_CAP3P": [(213.36, 114.3), (218.44, 114.3)],
     "LED_DATA_IN": [(271.78, 205.74)],
 }
 
 # power-stub overrides: (ref, pin) -> ("straight", length) | ("L", out, tdir, tlen)
 # default is a straight 7.62 stub into the facing-appropriate power symbol.
 STUBS = {
-    ("U1", "22"): ("straight", 15.24), ("U1", "48"): ("straight", 15.24),
-    ("U1", "43"): ("straight", 15.24), ("U1", "33"): ("straight", 15.24),
-    ("U1", "49"): ("straight", 15.24),
+    ("U1", "48"): ("straight", 5.08),  # USB_VDD: standalone pin, keep short
     ("J1", "A4"): ("straight", 12.7), ("J1", "A9"): ("straight", 17.78),
     ("J1", "B1"): ("straight", 12.7), ("J1", "B9"): ("straight", 12.7),
     ("DS1", "26"): ("L", 2.54, (0, 1), 5.08),
@@ -576,7 +734,7 @@ STUBS = {
     ("C6", "2"): ("straight", 12.7), ("C8", "2"): ("straight", 12.7),
     ("R1", "1"): ("straight", 12.7), ("R2", "1"): ("straight", 17.78),
     ("R3", "1"): ("straight", 12.7),
-    ("R6", "1"): ("L", 2.54, (0, 1), 5.08), ("R7", "1"): ("L", 0, (0, -1), 22.86),
+    ("R6", "1"): ("straight", 7.62), ("R7", "1"): ("L", 0, (0, -1), 22.86),
     ("Q1", "2"): ("L", 5.08, (0, -1), 5.08),
     ("R5", "2"): ("straight", 2.54),
     ("C31", "2"): ("L", 5.08, (0, 1), 10.16),
@@ -589,8 +747,7 @@ STUBS = {
     ("C23", "2"): ("L", 0, (0, 1), 5.08),
     ("C22", "2"): ("L", 0, (0, 1), 12.7),
     ("U5", "6"): ("L", 0, (0, 1), 5.08),
-    ("SW5", "2"): ("straight", 17.78), ("SW6", "1"): ("straight", 5.08),
-    ("D1", "3"): ("L", 5.08, (0, 1), 10.16),
+    ("SW5", "2"): ("straight", 7.62), ("SW6", "1"): ("L", 5.08, (0, 1), 5.08),
     ("C22", "1"): ("L", 0, (0, 1), 5.08),
     ("C23", "1"): ("L", 5.08, (0, -1), 5.08),
     ("C8", "2"): ("straight", 7.62),
@@ -610,11 +767,37 @@ STUBS[("C28", "2")] = ("L", 2.54, (0, -1), 5.08)  # north, clear of V0/V1 band
 STUBS[("ENC1", "5")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "6")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
-for _i in range(1, 17):
-    STUBS[(f"D{_i}", "1")] = ("L", 2.54, (0, -1), 5.08)  # VDD, elbow north
-    STUBS[(f"D{_i}", "3")] = ("L", 2.54, (0, -1), 5.08)  # GND, elbow north
-STUBS[("D1", "3")] = ("L", 2.54, (0, 1), 5.08)  # D1 GND goes south (west end)
-STUBS[("D16", "1")] = ("L", 2.54, (0, 1), 5.08)  # D16 VDD goes south (west end)
+# IOVDD bank (C15-C21, C25): 12.7 pitch leaves only 2.54 between neighbours,
+# exactly the out-leg length, so stubs land on the next cap's pin (short).
+# Turn-in-place instead: no sideways legs, nothing to coincide. The +3V3
+# rail rides the C-row ground bodies north edge (graze, not through).
+for _r in ("C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"):
+    STUBS[(_r, "1")] = ("L", 0, (0, -1), 2.54)  # +3V3 straight up
+    STUBS[(_r, "2")] = ("L", 0, (0, 1), 5.08)  # GND straight down
+# uniform-orientation (GND down / rails up) stub retunes: move the symbol
+# body off wires it now sits on
+STUBS[("J1", "A1")] = ("L", 5.08, (0, -1), 5.08)   # body north, clear of VBUS row
+STUBS[("U1", "45")] = ("L", 10.16, (0, 1), 7.62)   # VREG body west of R17.2 pin
+STUBS[("U1", "19")] = ("L", 10.16, (0, 1), 5.08)   # GND body south of QSPI_SS_N
+STUBS[("R18", "1")] = ("L", 2.54, (0, 1), 7.62)    # VBUS body south, east edge of U5
+STUBS[("U5", "2")] = ("L", 5.08, (0, 1), 7.62)     # GND body south of LED_DATA
+STUBS[("U2", "8")] = ("straight", 12.7)            # +3V3 body west of QSPI_SD3
+STUBS[("U4", "2")] = ("L", 2.54, (0, -1), 7.62)    # GND body north-west of U4
+STUBS[("D17", "2")] = ("L", 5.08, (0, -1), 7.62)   # GND body north, clear of LED_DATA_IN
+# Ring LEDs use the imported 0xCB symbol: VDD faces north, VSS faces south,
+# so short straight stubs head straight away from the E/W chain. (The old
+# E/W-facing generic box needed the elbow overrides this replaces.)
+# Bottom-row VDD stubs run long (7.62): their bodies would otherwise sit on
+# the y=193.04 MIC/chain corridor (R8/D17 row).
+for _i in range(1, 9):
+    STUBS[(f"D{_i}", "1")] = ("straight", 5.08)  # VDD, north, clear of chain
+    STUBS[(f"D{_i}", "3")] = ("straight", 5.08)  # VSS, south, clear of chain
+for _i in range(9, 17):
+    # VDD, short north stub: the 5.08-tall body fits between the y=193.04
+    # MIC/R8 corridor below and the D-box above (longer stubs park the body
+    # on the corridor or the top-row chain instead)
+    STUBS[(f"D{_i}", "1")] = ("straight", 2.54)
+    STUBS[(f"D{_i}", "3")] = ("straight", 5.08)  # VSS, south, clear of chain
 
 # sheet leave-directions by pin angle (y down): W, E, N, S
 LEAVE = {0: (-1, 0), 180: (1, 0), 270: (0, -1), 90: (0, 1)}
@@ -625,6 +808,11 @@ def sch_pin(ref, num):
     sym = sch_symbol(ref)
     if sym == "RP2040":
         px, py, ang = RP2040_POS[num]
+    elif sym in ("SK6812MINI_E", "SK6812MINI_E_mir"):
+        px, py, ang = SK6812_POS[num]
+        if sym.endswith("_mir"):
+            px = -px
+            ang = {0: 180, 180: 0}.get(ang, ang)
     else:
         _hw, _hh, pos = symbol_geometry(SYMBOLS[sym][1], sym)
         px, py, ang = pos[num]
@@ -637,6 +825,8 @@ def sch_body(ref):
     sym = sch_symbol(ref)
     if sym == "RP2040":
         hw, hh = RP2040_HALF
+    elif sym in ("SK6812MINI_E", "SK6812MINI_E_mir"):
+        hw, hh = SK6812_HALF
     else:
         hw, hh, _pos = symbol_geometry(SYMBOLS[sym][1], sym)
     return (x0 - hw, y0 - hh, x0 + hw, y0 + hh)
@@ -798,11 +988,21 @@ def write_schematic():
     bodies = {c["ref"]: sch_body(c["ref"]) for c in COMPONENTS}
 
     wires, pwr_insts, noconns = [], [], []
-    # power stubs first (their bodies constrain signal routing)
+    # power stubs first (their bodies constrain signal routing); stacked power
+    # pins (same net, same coordinates, e.g. RP2040 IOVDD x6) get one stub
+    stubbed = {}
+    # IOVDD decoupling bank: chained rail-to-rail like Umiko instead of one
+    # PWR symbol per pin; stub ends join a shared bus with a single PWR each
+    _BANK = {"C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"}
+    _bank_ends = {}
     for (ref, num), net in sorted(pin_nets.items()):
         if net not in POWER_NETS:
             continue
         x, y, dx, dy = pin_pts[(ref, num)]
+        if _rk((x, y)) in stubbed:
+            assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
+            continue
+        stubbed[_rk((x, y))] = net
         spec = STUBS.get((ref, num), ("straight", 7.62))
         if spec[0] == "straight":
             ln = spec[1]
@@ -815,14 +1015,52 @@ def write_schematic():
             end = (corner[0] + tdir[0] * tlen, corner[1] + tdir[1] * tlen)
             arrival = tdir
             stub = _dedup([(x, y), corner, end])
-        sym = PWR_BY_ARRIVAL[arrival]
+        # Conventional orientation everywhere, not arrival-facing: GND always
+        # points down (PWR_N, wire arrives heading south), supply rails always
+        # point up (PWR_S, wire arrives heading north). If the stub does not
+        # already arrive that way, append a 5.08 approach jog into the pin.
+        # Exception: ENC1.2 sits between ENC_A/ENC_B rows 2.54 away, so a
+        # vertical body always covers a neighbour row; it stays arrival-facing.
+        sym = "PWR_N" if net == "GND" else "PWR_S"
+        want = (0, 1) if net == "GND" else (0, -1)
+        if (ref, num) == ("ENC1", "2"):
+            sym, want = PWR_BY_ARRIVAL[arrival], arrival
+        if arrival != want:
+            appr = (end[0] - want[0] * 5.08, end[1] - want[1] * 5.08)
+            prev = stub[-2] if len(stub) > 1 else stub[-1]
+            stub = _dedup(stub[:-1] + [(appr[0], prev[1]), appr, end])
         cx, cy = PWR_CONN[sym]
         ox, oy = (end[0] - cx, end[1] + cy) if sym in ("PWR_N", "PWR_S") \
             else (end[0] - cx, end[1] - cy)
+        if ref in _BANK:
+            # banked pin: keep the short stub, join its end to the shared bus
+            # below instead of stamping a PWR symbol here
+            wires.append((stub, net))
+            _bank_ends.setdefault(net, []).append(end)
+            continue
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": sym,
                           "value": net, "pos": (ox, oy), "pin": end})
         bodies[pwr_insts[-1]["ref"]] = (ox - 2.54, oy - 2.54, ox + 2.54, oy + 2.54)
         wires.append((stub, net))
+
+    # shared bank buses: one horizontal rail per side through all stub ends,
+    # with a single conventionally-oriented PWR symbol at the east end
+    _bus3v3 = sorted(_bank_ends.get("+3V3", []))
+    _busgnd = sorted(_bank_ends.get("GND", []))
+    if _bus3v3:
+        wires.append((_bus3v3, "+3V3"))
+        _bend = _bus3v3[-1]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "+3V3", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    if _busgnd:
+        wires.append((_busgnd, "GND"))
+        _bend = _busgnd[-1]
+        _box, _by = _bend[0], _bend[1] + 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                          "value": "GND", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}
@@ -886,6 +1124,15 @@ def write_schematic():
     for name, (prefix, pins, descr) in SYMBOLS.items():
         if name == "RP2040":
             d = RP2040_DEF.replace('(symbol "RP2040"', '(symbol "yamabiko:RP2040"', 1)
+        elif name == "SK6812MINI_E":
+            d = SK6812_DEF.replace('(symbol "SK6812MINI-E"',
+                                   '(symbol "yamabiko:SK6812MINI_E"', 1)
+            d = d.replace("SK6812MINI-E_0_0", "SK6812MINI_E_0_0")
+            d = d.replace("SK6812MINI-E_0_1", "SK6812MINI_E_0_1")
+            d = d.replace("SK6812MINI-E_1_1", "SK6812MINI_E_1_1")
+        elif name == "SK6812MINI_E_mir":
+            d = _mirror_sk6812_def().replace(
+                '(symbol "SK6812MINI-E"', '(symbol "yamabiko:SK6812MINI_E_mir"', 1)
         elif name == "PWR_N":
             d = power_def("PWR_N", False).replace('(symbol "PWR_N"', '(symbol "yamabiko:PWR_N"', 1)
         elif name == "PWR_S":
@@ -906,17 +1153,22 @@ def write_schematic():
         prefix, pins, _descr = SYMBOLS[sym]
         if sym == "RP2040":
             _hw, hh = RP2040_HALF
+        elif sym in ("SK6812MINI_E", "SK6812MINI_E_mir"):
+            _hw, hh = SK6812_HALF
         else:
             _hw, hh, _pos = symbol_geometry(pins, sym)
         sym_uuid = U()
         pin_uuids = "\n".join(f'      (pin "{num}" (uuid "{U()}"))' for num, _ in pins)
+        # Ring LEDs all share one Value string; hiding it removes 16 copies of
+        # a 12-char label from the tight ring grid (display only, BOM keeps it)
+        _vhide = " (hide yes)" if sym in ("SK6812MINI_E", "SK6812MINI_E_mir") else ""
         items.append(f'''  (symbol (lib_id "yamabiko:{sym}") (at {fnum(x0)} {fnum(y0)} 0) (unit 1)
     (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
     (uuid "{sym_uuid}")
     (property "Reference" "{c["ref"]}" (at {fnum(x0)} {fnum(y0 - hh - 3.81)} 0)
       (effects (font (size 1.27 1.27))))
     (property "Value" "{c["value"]}" (at {fnum(x0)} {fnum(y0 + hh + 3.81)} 0)
-      (effects (font (size 1.27 1.27))))
+      (effects (font (size 1.27 1.27)){_vhide}))
     (property "Footprint" "yamabiko:{c["footprint"]}" (at {fnum(x0)} {fnum(y0)} 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
     (property "Datasheet" "" (at {fnum(x0)} {fnum(y0)} 0)
@@ -928,13 +1180,16 @@ def write_schematic():
       (path "/{SCH_UUID}" (reference "{c["ref"]}") (unit 1)))))''')
     for p in pwr_insts:
         x0, y0 = p["pos"]
+        # value label sits right at the triangle tip, stock position per side
+        _vx, _vy = {"PWR_N": (x0, y0 + 3.81), "PWR_S": (x0, y0 - 3.81),
+                    "PWR_E": (x0 - 3.81, y0), "PWR_W": (x0 + 3.81, y0)}[p["symbol"]]
         items.append(f'''  (symbol (lib_id "yamabiko:{p["symbol"]}") (at {fnum(x0)} {fnum(y0)} 0) (unit 1)
     (exclude_from_sim no) (in_bom no) (on_board no) (dnp no)
     (uuid "{U()}")
     (property "Reference" "{p["ref"]}" (at {fnum(x0)} {fnum(y0)} 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "Value" "{p["value"]}" (at {fnum(x0 + 5.08)} {fnum(y0)} 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Value" "{p["value"]}" (at {fnum(_vx)} {fnum(_vy)} 0)
+      (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at {fnum(x0)} {fnum(y0)} 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
     (property "Datasheet" "" (at {fnum(x0)} {fnum(y0)} 0)

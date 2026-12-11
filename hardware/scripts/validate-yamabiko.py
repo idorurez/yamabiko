@@ -198,6 +198,16 @@ for inst in instances:
         errors.append(f"schematic {ref} ({lib_id}): pins {sorted(got)} != def {sorted(want)}")
 print(f"schematic instances ok: {len(instances)} placed, lib_id + pins resolve")
 
+# placement rule: symbols are never rotated (angle must be 0; mirrored pin
+# order is handled by dedicated defs, not instance rotation), and no symbol
+# body may cover a wire (checked in the geometry section below).
+for inst in instances:
+    _at = next((c for c in inst[1:] if isinstance(c, list) and c and c[0] == "at"), None)
+    _ref = next((c[2] for c in find_all(inst, "property")
+                 if len(c) > 2 and c[1] == "Reference"), "?")
+    if _at is not None and len(_at) > 3 and float(_at[3]) != 0.0:
+        errors.append(f"schematic {_ref}: symbol rotated {float(_at[3])} deg (rule: no rotated symbols)")
+
 # wiring proof: union-find over file wires + expected pin positions
 inst_ref, inst_pos, inst_flags = {}, {}, {}
 for inst in instances:
@@ -240,7 +250,9 @@ for c in gen.COMPONENTS:
         exp_pins.setdefault(gen._rk((x, y)), []).append((c["ref"], num, net))
 dupes = {p: v for p, v in exp_pins.items() if len(v) > 1}
 for p, v in sorted(dupes.items()):
-    errors.append(f"schematic: overlapping pins at {p}: {v}")
+    if len({net for _, _, net in v}) > 1:
+        errors.append(f"schematic: overlapping pins at {p}: {v}")
+    # else: stacked same-net pins (shared power pads) share one stub
 exp_pins = {p: v[0] for p, v in exp_pins.items()}
 for _ref, (_val, _pin) in file_pwr.items():
     if _pin in exp_pins:
@@ -318,33 +330,33 @@ def _in_rect_strict(p, r):
     e = gen._GEOM_EPS
     return r[0] + e < p[0] < r[2] - e and r[1] + e < p[1] < r[3] - e
 for poly in file_wires:
-    net = None
-    for v in poly:
-        if v in exp_pins:
-            net = exp_pins[v][2]
-            break
+    # Net of a 2-point segment = nets of its union-find component (every routed
+    # leg touches a pin, so interior corner/via segments resolve correctly;
+    # multi-net components are shorts, reported separately above).
+    here = nets_at_root.get(find(poly[0]), set())
+    _nlabel = "/".join(sorted(n for n in here)) if here else "None"
     for v in poly:
         for ref, rect in file_bodies.items():
-            if net not in ref_nets.get(ref, set()) and _in_rect_strict(v, rect):
-                errors.append(f"schematic: {net} vertex {v} inside {ref}")
+            if ref_nets.get(ref, set()).isdisjoint(here) and _in_rect_strict(v, rect):
+                errors.append(f"schematic: {_nlabel} vertex {v} inside {ref}")
                 break
     for a, b in zip(poly, poly[1:]):
         for p, (_ref, _num, pn) in exp_pins.items():
-            if pn != net and gen._on_interior(p, a, b):
-                errors.append(f"schematic: {_ref}.{_num} ({pn}) at {p} on {net} wire")
+            if pn not in here and gen._on_interior(p, a, b):
+                errors.append(f"schematic: {_ref}.{_num} ({pn}) at {p} on {_nlabel} wire")
                 break
         for ref, rect in file_bodies.items():
-            if net in ref_nets.get(ref, set()):
+            if not ref_nets.get(ref, set()).isdisjoint(here):
                 continue
             e = gen._GEOM_EPS
             (x1, y1), (x2, y2) = a, b
             if abs(y1 - y2) < 1e-9 and rect[1] + e < y1 < rect[3] - e:
                 if min(max(x1, x2), rect[2]) - max(min(x1, x2), rect[0]) > e:
-                    errors.append(f"schematic: {net} wire through {ref}")
+                    errors.append(f"schematic: {_nlabel} wire through {ref}")
                     break
             elif abs(x1 - x2) < 1e-9 and rect[0] + e < x1 < rect[2] - e:
                 if min(max(y1, y2), rect[3]) - max(min(y1, y2), rect[1]) > e:
-                    errors.append(f"schematic: {net} wire through {ref}")
+                    errors.append(f"schematic: {_nlabel} wire through {ref}")
                     break
 print("geometry ok: no foreign pins, bodies, or junctions touched")
 

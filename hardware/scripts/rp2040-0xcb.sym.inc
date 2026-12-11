@@ -1,4 +1,4 @@
-  (symbol "RP2040" (pin_names (offset 1.016)) (in_bom yes) (on_board yes)
+(symbol "RP2040" (pin_names (offset 1.016)) (in_bom yes) (on_board yes)
     (property "Reference" "U" (id 0) (at -17.78 43.18 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
@@ -34,7 +34,7 @@
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "1" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at -6.35 44.45 270) (length 2.54)
+      (pin power_in line (at -1.27 44.45 270) (length 2.54) hide
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "10" (effects (font (size 1.27 1.27))))
       )
@@ -86,11 +86,11 @@
         (name "XTAL_OUT" (effects (font (size 1.27 1.27))))
         (number "21" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at -8.89 44.45 270) (length 2.54)
+      (pin power_in line (at -1.27 44.45 270) (length 2.54) hide
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "22" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at -11.43 44.45 270) (length 2.54)
+      (pin power_in line (at 3.81 44.45 270) (length 2.54) hide
         (name "DVDD" (effects (font (size 1.27 1.27))))
         (number "23" (effects (font (size 1.27 1.27))))
       )
@@ -134,7 +134,7 @@
         (name "GPIO21" (effects (font (size 1.27 1.27))))
         (number "32" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at 6.35 44.45 270) (length 2.54)
+      (pin power_in line (at -1.27 44.45 270) (length 2.54) hide
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "33" (effects (font (size 1.27 1.27))))
       )
@@ -174,7 +174,7 @@
         (name "GPIO29/ADC3" (effects (font (size 1.27 1.27))))
         (number "41" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at 8.89 44.45 270) (length 2.54)
+      (pin power_in line (at -1.27 44.45 270) (length 2.54) hide
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "42" (effects (font (size 1.27 1.27))))
       )
@@ -202,7 +202,7 @@
         (name "USB_VDD" (effects (font (size 1.27 1.27))))
         (number "48" (effects (font (size 1.27 1.27))))
       )
-      (pin power_in line (at 11.43 44.45 270) (length 2.54)
+      (pin power_in line (at -1.27 44.45 270) (length 2.54) hide
         (name "IOVDD" (effects (font (size 1.27 1.27))))
         (number "49" (effects (font (size 1.27 1.27))))
       )
