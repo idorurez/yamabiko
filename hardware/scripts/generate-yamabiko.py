@@ -725,9 +725,7 @@ NET_VIAS = {
 STUBS = {
     ("J1", "A4"): ("straight", 12.7), ("J1", "A9"): ("straight", 17.78),
     ("J1", "B1"): ("straight", 12.7), ("J1", "B9"): ("straight", 12.7),
-    ("DS1", "26"): ("L", 2.54, (0, 1), 5.08),
     ("DS1", "33"): ("straight", 10.16),
-    ("DS1", "34"): ("L", 7.62, (0, -1), 5.08),
     ("DS1", "35"): ("L", 17.78, (0, 1), 0),
     ("C4", "2"): ("L", 2.54, (0, 1), 5.08),
     ("C6", "2"): ("straight", 12.7), ("C8", "2"): ("straight", 12.7),
@@ -1008,12 +1006,19 @@ def write_schematic():
     # U1 top-edge +3V3 rail: one shared trace for all split IOVDD/USB/ADC
     # pins (Umiko-style) with a single PWR instead of a stub+PWR per pin
     _CHAIN3V3 = {("U1", n) for n in ("22", "10", "48", "1", "43", "33", "42", "49")}
+    # DS1 power pins that drop straight onto an already-wired neighbour pin
+    # instead of stamping their own PWR onto a crowded through-wire
+    _DROPS = {("DS1", "34"): ("DS1", "35")}
     for (ref, num), net in sorted(pin_nets.items()):
         if net not in POWER_NETS:
             continue
         x, y, dx, dy = pin_pts[(ref, num)]
         if (ref, num) in _CHAIN3V3:
             continue  # wired by the shared rail below, not stubbed
+        if (ref, num) in _DROPS:
+            continue  # drops onto its neighbour pin below, no stub/PWR here
+        if (ref, num) == ("DS1", "26"):
+            continue  # taps the C59 rail westward, no stub/PWR of its own
         if _rk((x, y)) in stubbed:
             assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
             continue
@@ -1134,6 +1139,13 @@ def write_schematic():
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
                           "value": "GND", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    # DS1-26 taps the C59 rail westward instead of stamping its own PWR onto
+    # the CAP1P through-wire; ends on the rail's south tip (shared vertex)
+    if _c59_ends:
+        _d26 = pin_pts[("DS1", "26")][:2]
+        _c59s = _c59_rail[-1]
+        assert abs(_d26[1] - _c59s[1]) < 1e-9, "tap must run level into the rail end"
+        wires.append(([_d26, _c59s], "GND"))
 
     # riser linking the U1 rail down to the bank rail east of everything,
     # so the bank's single PWR feeds the whole +3V3 tree (Umiko-style);
@@ -1142,6 +1154,15 @@ def write_schematic():
     _bx, _by = _bus3v3[-1]
     wires.append(([(_bx, _by), (_RX, _by)], "+3V3"))
     wires.append(([(_RX, _by), (_RX, _rail[-1][1])], "+3V3"))
+
+    # DS1 power pins that drop straight south onto an already-wired neighbour
+    # pin instead of stamping their own PWR onto a crowded through-wire
+    for _sk, _tk in sorted(_DROPS.items()):
+        assert pin_nets[_sk] == pin_nets[_tk], f"drop {_sk}->{_tk} must stay on one net"
+        _sx, _sy = pin_pts[_sk][:2]
+        _tx, _ty = pin_pts[_tk][:2]
+        assert _sx == _tx and _sy < _ty, f"drop {_sk}->{_tk} must run straight south"
+        wires.append(([(_sx, _sy), (_tx, _ty)], pin_nets[_sk]))
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}
