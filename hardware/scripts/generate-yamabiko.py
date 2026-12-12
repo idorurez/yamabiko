@@ -773,6 +773,10 @@ STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
 for _r in ("C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"):
     STUBS[(_r, "1")] = ("L", 0, (0, -1), 2.54)  # +3V3 straight up
     STUBS[(_r, "2")] = ("L", 0, (0, 1), 5.08)  # GND straight down
+# C10/C11/C33 row, same treatment: +3V3 stubs already L north, and the GND
+# stubs drop south short so the shared GND rail grazes south of everything
+for _r in ("C10", "C11", "C33"):
+    STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 2.54)  # GND south stub, short
 # uniform-orientation (GND down / rails up) stub retunes: move the symbol
 # body off wires it now sits on
 STUBS[("J1", "A1")] = ("L", 5.08, (0, -1), 5.08)   # body north, clear of VBUS row
@@ -994,6 +998,13 @@ def write_schematic():
     # PWR symbol per pin; stub ends join a shared bus with a single PWR each
     _BANK = {"C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"}
     _bank_ends = {}
+    # C10/C11/C33 row: same treatment, its own pair of rails
+    _CROW = {"C10", "C11", "C33"}
+    _crow_ends = {}
+    # C5-C9 column (V0-V4 decoupling): GND pins all face west on one line,
+    # so the rail runs straight through them with one PWR at the south end
+    _C59 = {"C5", "C6", "C7", "C8", "C9"}
+    _c59_ends = []
     # U1 top-edge +3V3 rail: one shared trace for all split IOVDD/USB/ADC
     # pins (Umiko-style) with a single PWR instead of a stub+PWR per pin
     _CHAIN3V3 = {("U1", n) for n in ("22", "10", "48", "1", "43", "33", "42", "49")}
@@ -1042,6 +1053,17 @@ def write_schematic():
             wires.append((stub, net))
             _bank_ends.setdefault(net, []).append(end)
             continue
+        if ref in _CROW:
+            # same deal for the C10/C11/C33 row, collected separately so its
+            # rails stay on their own levels
+            wires.append((stub, net))
+            _crow_ends.setdefault(net, []).append(end)
+            continue
+        if ref in _C59 and net == "GND":
+            # C5-C9 GND pins sit on one vertical line already: no stub, the
+            # rail below passes straight through them to a single PWR
+            _c59_ends.append((x, y))
+            continue
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": sym,
                           "value": net, "pos": (ox, oy), "pin": end})
         bodies[pwr_insts[-1]["ref"]] = (ox - 2.54, oy - 2.54, ox + 2.54, oy + 2.54)
@@ -1060,12 +1082,8 @@ def write_schematic():
         if _blocked:
             _rail += [(_a[0], _a[1] - 2.54), (_b[0], _a[1] - 2.54)]
         _rail.append(_b)
+    _rail.append((210.0, _rail[0][1]))
     wires.append((_rail, "+3V3"))
-    _rpend = (_rail[-1][0], _rail[-1][1] - 2.54)
-    wires.append(([_rail[-1], _rpend], "+3V3"))
-    pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
-                      "value": "+3V3", "pos": (_rpend[0], _rpend[1] - 2.54), "pin": _rpend})
-    bodies[pwr_insts[-1]["ref"]] = (_rpend[0] - 2.54, _rpend[1] - 4.54, _rpend[0] + 2.54, _rpend[1] - 0.54)
 
     # shared bank buses: one horizontal rail per side through all stub ends,
     # with a single conventionally-oriented PWR symbol at the east end
@@ -1085,6 +1103,45 @@ def write_schematic():
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
                           "value": "GND", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+
+    # shared C-row buses: same pattern on the decoupling row's own levels
+    _cbus3v3 = sorted(_crow_ends.get("+3V3", []))
+    _cbusgnd = sorted(_crow_ends.get("GND", []))
+    if _cbus3v3:
+        wires.append((_cbus3v3, "+3V3"))
+        _bend = _cbus3v3[-1]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "+3V3", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    if _cbusgnd:
+        wires.append((_cbusgnd, "GND"))
+        _bend = _cbusgnd[-1]
+        _box, _by = _bend[0], _bend[1] + 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                          "value": "GND", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+
+    # C5-C9 GND column: pins already share one x, so the rail runs straight
+    # through them; the single PWR sits mid-rail clear of the CAP2P via above
+    _c59_ends = sorted(_c59_ends, key=lambda p: p[1])
+    if _c59_ends:
+        _c59x = _c59_ends[0][0]
+        _c59_rail = _c59_ends + [(_c59x, _c59_ends[-1][1] + 2.54)]
+        _bend = _c59_ends[len(_c59_ends) // 2]
+        wires.append((_c59_rail, "GND"))
+        _box, _by = _bend[0], _bend[1] + 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                          "value": "GND", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+
+    # riser linking the U1 rail down to the bank rail east of everything,
+    # so the bank's single PWR feeds the whole +3V3 tree (Umiko-style);
+    # placed at x=210 to cross no wires and touch no bodies
+    _RX = 210.0
+    _bx, _by = _bus3v3[-1]
+    wires.append(([(_bx, _by), (_RX, _by)], "+3V3"))
+    wires.append(([(_RX, _by), (_RX, _rail[-1][1])], "+3V3"))
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}

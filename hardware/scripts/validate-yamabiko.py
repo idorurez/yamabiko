@@ -255,8 +255,9 @@ for p, v in sorted(dupes.items()):
     # else: stacked same-net pins (shared power pads) share one stub
 exp_pins = {p: v[0] for p, v in exp_pins.items()}
 for _ref, (_val, _pin) in file_pwr.items():
-    if _pin in exp_pins:
+    if _pin in exp_pins and exp_pins[_pin][2] != _val:
         errors.append(f"schematic: power {_ref} ({_val}) at {_pin} overlaps {exp_pins[_pin]}")
+    # same-net coincidence is an intentional bus tap, not an overlap
     exp_pins[_pin] = (_ref, "1", _val)
 parent = {}
 def find(a):
