@@ -652,10 +652,12 @@ SCH_POS = {
     "C21": (109.22, 90.17), "C15": (121.92, 90.17), "C16": (134.62, 90.17),
     "C17": (147.32, 90.17), "C18": (160.02, 90.17), "C19": (172.72, 90.17),
     "C20": (185.42, 90.17), "C25": (198.12, 90.17),
-    "C10": (162.56, 77.47), "C11": (182.88, 77.47), "C33": (203.2, 77.47),
+    "C10": (162.56, 77.47), "C11": (182.88, 77.47),
     "C28": (223.52, 77.47), "C29": (243.84, 77.47), "C12": (264.16, 77.47),
     "C13": (284.48, 77.47), "C14": (304.8, 77.47), "C34": (325.12, 77.47),
     "C32": (345.44, 77.47),
+    # C33 decoupling for U5 VCCA sits with its load, not in the C-row above
+    "C33": (238.76, 167.64),
     "U3": (134.62, 77.47),
 }
 # LED ring chain snakes along two straight rows (top row eastward D1-D8,
@@ -771,10 +773,12 @@ STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
 for _r in ("C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"):
     STUBS[(_r, "1")] = ("L", 0, (0, -1), 2.54)  # +3V3 straight up
     STUBS[(_r, "2")] = ("L", 0, (0, 1), 5.08)  # GND straight down
-# C10/C11/C33 row, same treatment: +3V3 stubs already L north, and the GND
-# stubs drop south short so the shared GND rail grazes south of everything
+# C10/C11 row, same treatment: +3V3 stubs already L north, and the GND
+# stubs drop south short so the shared GND rail grazes south of everything.
+# (C33 moved out to U5; its GND stub runs east instead, clear of the VBUS PWR)
 for _r in ("C10", "C11", "C33"):
     STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 2.54)  # GND south stub, short
+STUBS[("C33", "2")] = ("L", 0, (0, 1), 5.08)  # straight south, clear of U5/R18/R19
 # uniform-orientation (GND down / rails up) stub retunes: move the symbol
 # body off wires it now sits on
 STUBS[("J1", "A1")] = ("L", 5.08, (0, -1), 5.08)   # body north, clear of VBUS row
@@ -996,8 +1000,9 @@ def write_schematic():
     # PWR symbol per pin; stub ends join a shared bus with a single PWR each
     _BANK = {"C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"}
     _bank_ends = {}
-    # C10/C11/C33 row: same treatment, its own pair of rails
-    _CROW = {"C10", "C11", "C33"}
+    # C10/C11 row: same treatment, its own pair of rails (C33 lives with
+    # U5 now and taps its pin directly instead)
+    _CROW = {"C10", "C11"}
     _crow_ends = {}
     # C5-C9 column (V0-V4 decoupling): GND pins all face west on one line,
     # so the rail runs straight through them with one PWR at the south end
@@ -1019,6 +1024,8 @@ def write_schematic():
             continue  # drops onto its neighbour pin below, no stub/PWR here
         if (ref, num) == ("DS1", "26"):
             continue  # taps the C59 rail westward, no stub/PWR of its own
+        if (ref, num) == ("C33", "1"):
+            continue  # taps U5-1's pin directly (see below), no home stub
         if _rk((x, y)) in stubbed:
             assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
             continue
@@ -1163,6 +1170,13 @@ def write_schematic():
         _tx, _ty = pin_pts[_tk][:2]
         assert _sx == _tx and _sy < _ty, f"drop {_sk}->{_tk} must run straight south"
         wires.append(([(_sx, _sy), (_tx, _ty)], pin_nets[_sk]))
+    # C33 (+3V3) taps east then north straight into U5-1's pin instead of a
+    # home-run PWR: the cap sits by the shifter it decouples for
+    _ctap0 = pin_pts[("C33", "1")][:2]
+    _ctap1 = (pin_pts[("U5", "1")][0], pin_pts[("C33", "1")][1])
+    _ctap2 = pin_pts[("U5", "1")][:2]
+    assert pin_nets[("C33", "1")] == pin_nets[("U5", "1")]
+    wires.append(([_ctap0, _ctap1, _ctap2], pin_nets[("C33", "1")]))
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}
@@ -1264,12 +1278,14 @@ def write_schematic():
         # Ring LEDs all share one Value string; hiding it removes 16 copies of
         # a 12-char label from the tight ring grid (display only, BOM keeps it)
         _vhide = " (hide yes)" if sym in ("SK6812MINI_E", "SK6812MINI_E_mir") else ""
+        # decoupling caps sit back against their body like stock KiCad parts
+        _lgap = 1.27 if sym in ("C", "C_mir") else 3.81
         items.append(f'''  (symbol (lib_id "yamabiko:{sym}") (at {fnum(x0)} {fnum(y0)} 0) (unit 1)
     (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
     (uuid "{sym_uuid}")
-    (property "Reference" "{c["ref"]}" (at {fnum(x0)} {fnum(y0 - hh - 3.81)} 0)
+    (property "Reference" "{c["ref"]}" (at {fnum(x0)} {fnum(y0 - hh - _lgap)} 0)
       (effects (font (size 1.27 1.27))))
-    (property "Value" "{c["value"]}" (at {fnum(x0)} {fnum(y0 + hh + 3.81)} 0)
+    (property "Value" "{c["value"]}" (at {fnum(x0)} {fnum(y0 + hh + _lgap)} 0)
       (effects (font (size 1.27 1.27)){_vhide}))
     (property "Footprint" "yamabiko:{c["footprint"]}" (at {fnum(x0)} {fnum(y0)} 0)
       (effects (font (size 1.27 1.27)) (hide yes)))
