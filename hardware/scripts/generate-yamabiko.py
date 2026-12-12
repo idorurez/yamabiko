@@ -723,7 +723,6 @@ NET_VIAS = {
 # power-stub overrides: (ref, pin) -> ("straight", length) | ("L", out, tdir, tlen)
 # default is a straight 7.62 stub into the facing-appropriate power symbol.
 STUBS = {
-    ("U1", "48"): ("straight", 5.08),  # USB_VDD: standalone pin, keep short
     ("J1", "A4"): ("straight", 12.7), ("J1", "A9"): ("straight", 17.78),
     ("J1", "B1"): ("straight", 12.7), ("J1", "B9"): ("straight", 12.7),
     ("DS1", "26"): ("L", 2.54, (0, 1), 5.08),
@@ -995,10 +994,15 @@ def write_schematic():
     # PWR symbol per pin; stub ends join a shared bus with a single PWR each
     _BANK = {"C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"}
     _bank_ends = {}
+    # U1 top-edge +3V3 rail: one shared trace for all split IOVDD/USB/ADC
+    # pins (Umiko-style) with a single PWR instead of a stub+PWR per pin
+    _CHAIN3V3 = {("U1", n) for n in ("22", "10", "48", "1", "43", "33", "42", "49")}
     for (ref, num), net in sorted(pin_nets.items()):
         if net not in POWER_NETS:
             continue
         x, y, dx, dy = pin_pts[(ref, num)]
+        if (ref, num) in _CHAIN3V3:
+            continue  # wired by the shared rail below, not stubbed
         if _rk((x, y)) in stubbed:
             assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
             continue
@@ -1042,6 +1046,26 @@ def write_schematic():
                           "value": net, "pos": (ox, oy), "pin": end})
         bodies[pwr_insts[-1]["ref"]] = (ox - 2.54, oy - 2.54, ox + 2.54, oy + 2.54)
         wires.append((stub, net))
+
+    # U1 top-edge +3V3 rail: west to east along the pin row, single PWR at
+    # the east end; jog north around the interleaved DVDD pin (a south jog
+    # would dive under U1's body fill and vanish, an east/west one hits parts)
+    _corder = ["22", "10", "48", "1", "43", "33", "42", "49"]
+    _cpts = [pin_pts[("U1", n)][:2] for n in _corder]
+    _rail = [_cpts[0]]
+    for _a, _b in zip(_cpts, _cpts[1:]):
+        _blocked = any(
+            _n2 != "+3V3" and abs(_y - _a[1]) < 1e-9 and min(_a[0], _b[0]) < _x < max(_a[0], _b[0])
+            for (_x, _y, _dx, _dy), _n2 in zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets]))
+        if _blocked:
+            _rail += [(_a[0], _a[1] - 2.54), (_b[0], _a[1] - 2.54)]
+        _rail.append(_b)
+    wires.append((_rail, "+3V3"))
+    _rpend = (_rail[-1][0], _rail[-1][1] - 2.54)
+    wires.append(([_rail[-1], _rpend], "+3V3"))
+    pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                      "value": "+3V3", "pos": (_rpend[0], _rpend[1] - 2.54), "pin": _rpend})
+    bodies[pwr_insts[-1]["ref"]] = (_rpend[0] - 2.54, _rpend[1] - 4.54, _rpend[0] + 2.54, _rpend[1] - 0.54)
 
     # shared bank buses: one horizontal rail per side through all stub ends,
     # with a single conventionally-oriented PWR symbol at the east end
