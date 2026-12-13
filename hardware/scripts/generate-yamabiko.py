@@ -763,6 +763,18 @@ STUBS[("U3", "1")] = ("L", 5.08, (0, -1), 2.54)  # land on the west +3V3 rail
 STUBS[("U3", "3")] = ("L", 7.62, (0, -1), 10.16)  # reach the east +5V rail level
 STUBS[("R1", "1")] = ("L", 12.7, (0, -1), 12.7)  # up to the east +5V rail, no solo PWR
 STUBS[("C27", "2")] = ("L", 5.08, (0, 1), 5.08)  # clear R15.1's x=142.24
+# DVDD_1V1 rail (U1 core + C22/C23) rides y=102.87, clear of the bank GND bus
+STUBS[("U1", "23")] = ("straight", 5.08)
+STUBS[("U1", "50")] = ("straight", 5.08)
+STUBS[("C23", "1")] = ("L", 5.08, (0, -1), 2.54)  # join the DVDD rail level
+STUBS[("C22", "1")] = ("L", 0, (0, -1), 2.54)  # straight up onto the DVDD rail
+# DVDD-area GND rail (C22/C23/C24) rides y=110.49, south of the caps' bodies
+STUBS[("C22", "2")] = ("L", 0, (0, 1), 5.08)  # straight down onto the GND rail
+STUBS[("C24", "2")] = ("L", 7.62, (0, -1), 2.54)  # west then up; jogs back south
+# flash +3V3 rail (U2 VCC + C26) rides y=180.34, north of both bodies
+STUBS[("U2", "8")] = ("L", 2.54, (0, -1), 5.08)
+# flash GND rail (U2 GND_EP + C26) rides y=190.5, south of C26's body
+STUBS[("U2", "9")] = ("L", 2.54, (0, 1), 2.54)
 # east +5V rail rides 2.54 north of the west +3V3 rail so both stay clean
 for _r in ("C28", "C12", "C13", "C14", "C34"):
     STUBS[(_r, "1")] = ("L", 2.54, (0, -1), 7.62)  # +5V north to y=69.85
@@ -795,7 +807,7 @@ STUBS[("U1", "45")] = ("L", 10.16, (0, 1), 7.62)   # VREG body west of R17.2 pin
 STUBS[("U1", "19")] = ("L", 10.16, (0, 1), 5.08)   # GND body south of QSPI_SS_N
 STUBS[("R18", "1")] = ("L", 2.54, (0, 1), 7.62)    # VBUS body south, east edge of U5
 STUBS[("U5", "2")] = ("L", 5.08, (0, 1), 7.62)     # GND body south of LED_DATA
-STUBS[("U2", "8")] = ("straight", 12.7)            # +3V3 body west of QSPI_SD3
+STUBS[("U2", "8")] = ("L", 2.54, (0, -1), 5.08)  # up onto the flash +3V3 rail
 STUBS[("U4", "2")] = ("L", 2.54, (0, -1), 7.62)    # GND body north-west of U4
 STUBS[("D17", "2")] = ("L", 5.08, (0, -1), 7.62)   # GND body north, clear of LED_DATA_IN
 # Ring LEDs use the imported 0xCB symbol: VDD faces north, VSS faces south,
@@ -805,12 +817,12 @@ STUBS[("D17", "2")] = ("L", 5.08, (0, -1), 7.62)   # GND body north, clear of LE
 # the y=193.04 MIC/chain corridor (R8/D17 row).
 for _i in range(1, 9):
     STUBS[(f"D{_i}", "1")] = ("straight", 5.08)  # VDD, north, clear of chain
-    STUBS[(f"D{_i}", "3")] = ("straight", 5.08)  # VSS, south, clear of chain
+    STUBS[(f"D{_i}", "3")] = ("straight", 0)  # VSS sits on the rail: no stub
 for _i in range(9, 17):
     # VDD, short north stub: the 5.08-tall body fits between the y=193.04
     # MIC/R8 corridor below and the D-box above (longer stubs park the body
     # on the corridor or the top-row chain instead)
-    STUBS[(f"D{_i}", "1")] = ("straight", 2.54)
+    STUBS[(f"D{_i}", "1")] = ("straight", 0)  # VDD sits on the rail: no stub
     STUBS[(f"D{_i}", "3")] = ("straight", 5.08)  # VSS, south, clear of chain
 
 # sheet leave-directions by pin angle (y down): W, E, N, S
@@ -1025,6 +1037,27 @@ def write_schematic():
     _EASTG = {("C28", "2"), ("C29", "2"), ("C12", "2"), ("C13", "2"),
               ("C14", "2"), ("C34", "2")}
     _eastg_ends = []
+    # DVDD_1V1 rail (U1 core + C22/C23) and its GND rail (+ C24): one PWR each
+    _DVDD = {("U1", "23"), ("U1", "50"), ("C22", "1"), ("C23", "1")}
+    _dvdd_ends = []
+    _DVGND = {("C22", "2"), ("C23", "2"), ("C24", "2")}
+    _dvgnd_ends = []
+    # flash rails (U2 + C26) with single PWRs; C27 taps U2's pins directly
+    _FLSH3 = {("U2", "8"), ("C26", "1")}
+    _flsh3_ends = []
+    _FLSHG = {("C26", "2"), ("U2", "9")}
+    _flshg_ends = []
+    # ring-LED rails: top/bottom rows x +5V/GND, one PWR per rail
+    _RINGT5 = {(f"D{i}", "1") for i in range(1, 9)}
+    _ringt5_ends = []
+    _RINGTG = {(f"D{i}", "3") for i in range(1, 9)}
+    _ringtg_ends = []
+    _RINGB5 = {(f"D{i}", "1") for i in range(9, 17)}
+    _ringb5_ends = []
+    _RINGBG = {(f"D{i}", "3") for i in range(9, 17)}
+    _ringbg_ends = []
+    _C59TAP = {("C4", "2")}  # collected end taps the C59 rail extension, no PWR
+    _c59tap_ends = []
     # C5-C9 column (V0-V4 decoupling): GND pins all face west on one line,
     # so the rail runs straight through them with one PWR at the south end
     _C59 = {"C5", "C6", "C7", "C8", "C9"}
@@ -1049,6 +1082,9 @@ def write_schematic():
             continue  # taps U5-1's pin directly (see below), no home stub
         if (ref, num) == ("C32", "1"):
             continue  # taps F1-1's stub end directly (see below), no home stub
+        if (ref, num) in (("C33", "2"), ("C24", "1"), ("C27", "1"),
+                             ("C27", "2"), ("C30", "2"), ("C31", "2")):
+            continue  # taps a chip pin directly (see below), no home stub
         if _rk((x, y)) in stubbed:
             assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
             continue
@@ -1103,6 +1139,42 @@ def write_schematic():
         if (ref, num) in _EASTG:
             wires.append((stub, net))
             _eastg_ends.append(end)
+            continue
+        if (ref, num) in _DVDD:
+            wires.append((stub, net))
+            _dvdd_ends.append(end)
+            continue
+        if (ref, num) in _DVGND:
+            wires.append((stub, net))
+            _dvgnd_ends.append(end)
+            continue
+        if (ref, num) in _FLSH3:
+            wires.append((stub, net))
+            _flsh3_ends.append(end)
+            continue
+        if (ref, num) in _FLSHG:
+            wires.append((stub, net))
+            _flshg_ends.append(end)
+            continue
+        if (ref, num) in _RINGT5:
+            wires.append((stub, net))
+            _ringt5_ends.append(end)
+            continue
+        if (ref, num) in _RINGTG:
+            wires.append((stub, net))
+            _ringtg_ends.append(end)
+            continue
+        if (ref, num) in _RINGB5:
+            wires.append((stub, net))
+            _ringb5_ends.append(end)
+            continue
+        if (ref, num) in _RINGBG:
+            wires.append((stub, net))
+            _ringbg_ends.append(end)
+            continue
+        if (ref, num) in _C59TAP:
+            wires.append((stub, net))
+            _c59tap_ends.append(end)
             continue
         if ref in _C59 and net == "GND":
             # C5-C9 GND pins sit on one vertical line already: no stub, the
@@ -1177,6 +1249,65 @@ def write_schematic():
             pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
                               "value": "GND", "pos": (_box, _by), "pin": _bend})
             bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    # DVDD_1V1 rail (U1 core + C22/C23): PWR at the east end, clear of the bank
+    _dvdd_ends = sorted(set(_dvdd_ends))
+    if _dvdd_ends:
+        wires.append((_dvdd_ends, "DVDD_1V1"))
+        _bend = _dvdd_ends[-1]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "DVDD_1V1", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    # DVDD-area GND rail (C22/C23/C24): PWR at the east end
+    _dvgnd_ends = sorted(set(_dvgnd_ends))
+    if _dvgnd_ends:
+        wires.append((_dvgnd_ends, "GND"))
+        _bend = _dvgnd_ends[-1]
+        _box, _by = _bend[0], _bend[1] + 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                          "value": "GND", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    # flash rails (U2 + C26): PWRs at the west ends, clear of U2's body
+    for _ends, _net in ((sorted(set(_flsh3_ends)), "+3V3"),
+                        (sorted(set(_flshg_ends)), "GND")):
+        if _ends:
+            wires.append((_ends, _net))
+            _bend = _ends[0]
+            if _net == "GND":
+                _box, _by = _bend[0], _bend[1] + 2.54
+                _sym = "PWR_N"
+            else:
+                _box, _by = _bend[0], _bend[1] - 2.54
+                _sym = "PWR_S"
+            pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": _sym,
+                              "value": _net, "pos": (_box, _by), "pin": _bend})
+            bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    # ring-LED rails: one PWR per rail. Top +5V/GND and bottom GND take the
+    # east end; bottom +5V takes the west end so its PWR clears the top rail.
+    _ringt5_ends = sorted(set(_ringt5_ends))
+    if _ringt5_ends:
+        wires.append((_ringt5_ends, "+5V"))
+        _bend = _ringt5_ends[-1]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "+5V", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    _ringb5_ends = sorted(set(_ringb5_ends))
+    if _ringb5_ends:
+        wires.append((_ringb5_ends, "+5V"))
+        _bend = _ringb5_ends[0]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "+5V", "pos": (_box, _by), "pin": _bend})
+        bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    for _ends in (sorted(set(_ringtg_ends)), sorted(set(_ringbg_ends))):
+        if _ends:
+            wires.append((_ends, "GND"))
+            _bend = _ends[-1]
+            _box, _by = _bend[0], _bend[1] + 2.54
+            pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                              "value": "GND", "pos": (_box, _by), "pin": _bend})
+            bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
 
     # C5-C9 GND column: pins already share one x, so the rail runs straight
     # through them; the single PWR sits mid-rail clear of the CAP2P via above
@@ -1197,6 +1328,12 @@ def write_schematic():
         _c59s = _c59_rail[-1]
         assert abs(_d26[1] - _c59s[1]) < 1e-9, "tap must run level into the rail end"
         wires.append(([_d26, _c59s], "GND"))
+    # C4-2 taps north then east into the C59 rail tip; the rail tip is shared
+    if _c59tap_ends:
+        _c4end = sorted(set(_c59tap_ends))[0]
+        _c4mid = (_c4end[0], _c59_rail[-1][1])
+        assert abs(_d26[1] - _c59_rail[-1][1]) < 1e-9
+        wires.append(([_c4end, _c4mid, _c59_rail[-1]], "GND"))
 
     # riser linking the U1 rail down to the bank rail east of everything,
     # so the bank's single PWR feeds the whole +3V3 tree (Umiko-style);
@@ -1233,6 +1370,62 @@ def write_schematic():
     assert pin_nets[("C32", "1")] == pin_nets[("F1", "1")]
     assert abs(_c32tap0[1] - _fend[1]) < 1e-9, "tap must run level into the stub end"
     wires.append(([_c32tap0, _fend], pin_nets[("C32", "1")]))
+    # C33 (GND) taps south then west straight into U5-2's pin instead of a
+    # home-run PWR: both sides of the cap land on the shifter
+    _c33g0 = pin_pts[("C33", "2")][:2]
+    _c33g1 = (pin_pts[("C33", "2")][0], pin_pts[("U5", "2")][1])
+    _c33g2 = pin_pts[("U5", "2")][:2]
+    assert pin_nets[("C33", "2")] == pin_nets[("U5", "2")]
+    wires.append(([_c33g0, _c33g1, _c33g2], pin_nets[("C33", "2")]))
+    # C24 (VREG out) taps east then south into U1-45's stub corner: the cap
+    # sits by the regulator output it bulks for
+    _u45pin = pin_pts[("U1", "45")]
+    _u45spec = STUBS.get(("U1", "45"), ("straight", 7.62))
+    assert _u45spec[0] == "L"
+    _u45k, _u45out, _u45tdir, _u45tlen = _u45spec
+    _u45corner = (_u45pin[0] + _u45pin[2] * _u45out,
+                  _u45pin[1] + _u45pin[3] * _u45out)
+    _c24tap0 = pin_pts[("C24", "1")][:2]
+    assert pin_nets[("C24", "1")] == pin_nets[("U1", "45")]
+    _c24tap1 = (_u45corner[0], _c24tap0[1])
+    wires.append(([_c24tap0, _c24tap1, _u45corner], pin_nets[("C24", "1")]))
+    # C27 (+3V3/GND) taps into U2's VCC/GND pins: the cap sits by the flash
+    # it decouples for. The +3V3 tap lands on U2-8's stub corner, staying
+    # west of U2-9's GND pin so the rails never short.
+    _u8pin = pin_pts[("U2", "8")]
+    _u8spec = STUBS.get(("U2", "8"), ("straight", 7.62))
+    assert _u8spec[0] == "L"
+    _u8k, _u8out, _u8tdir, _u8tlen = _u8spec
+    _u8corner = (_u8pin[0] + _u8pin[2] * _u8out,
+                 _u8pin[1] + _u8pin[3] * _u8out)
+    _c27p0 = pin_pts[("C27", "1")][:2]
+    _c27vx = (_u8corner[0] - 2.54, _c27p0[1])
+    _c27vy = (_u8corner[0] - 2.54, _u8corner[1])
+    assert pin_nets[("C27", "1")] == pin_nets[("U2", "8")]
+    wires.append(([_c27p0, _c27vx, _c27vy, _u8corner], pin_nets[("C27", "1")]))
+    _c27g0 = pin_pts[("C27", "2")][:2]
+    _c27g1 = (_c27g0[0], pin_pts[("U2", "4")][1])
+    assert pin_nets[("C27", "2")] == pin_nets[("U2", "4")]
+    # land on U2-4's stub end (shared with its PWR), staying east of U2-5's
+    # signal pin and clear of C27-1's own pin column
+    _u4spec = STUBS.get(("U2", "4"), ("straight", 7.62))
+    assert _u4spec[0] == "straight", f"U2-4 stub moved: {_u4spec}"
+    _u4pin = pin_pts[("U2", "4")]
+    _u4end = (_u4pin[0] + _u4pin[2] * _u4spec[1],
+              _u4pin[1] + _u4pin[3] * _u4spec[1])
+    wires.append(([_c27g0, _c27g1, _u4end], pin_nets[("C27", "2")]))
+    # crystal load caps tap their GND sides into Y1's GND pins directly.
+    # C30 runs south first, staying west of Y1 and clear of the USB series Rs.
+    _c30g0 = pin_pts[("C30", "2")][:2]
+    _c30g1 = (_c30g0[0], pin_pts[("Y1", "2")][1])
+    _c30g2 = pin_pts[("Y1", "2")][:2]
+    assert pin_nets[("C30", "2")] == pin_nets[("Y1", "2")]
+    wires.append(([_c30g0, _c30g1, _c30g2], pin_nets[("C30", "2")]))
+    _c31g0 = pin_pts[("C31", "2")][:2]
+    _c31g1 = (pin_pts[("Y1", "4")][0], _c31g0[1])
+    _c31g2 = pin_pts[("Y1", "4")][:2]
+    assert pin_nets[("C31", "2")] == pin_nets[("Y1", "4")]
+    wires.append(([_c31g0, _c31g1, _c31g2], pin_nets[("C31", "2")]))
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}
