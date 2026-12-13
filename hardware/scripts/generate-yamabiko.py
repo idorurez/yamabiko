@@ -655,7 +655,8 @@ SCH_POS = {
     "C10": (162.56, 77.47), "C11": (182.88, 77.47),
     "C28": (223.52, 77.47), "C29": (243.84, 77.47), "C12": (264.16, 77.47),
     "C13": (284.48, 77.47), "C14": (304.8, 77.47), "C34": (325.12, 77.47),
-    "C32": (345.44, 77.47),
+    # C32 VBUS bulk sits with its USB/fuse feed (J1/F1), not in the C-row
+    "C32": (99.06, 129.54),
     # C33 decoupling for U5 VCCA sits with its load, not in the C-row above
     "C33": (238.76, 167.64),
     "U3": (134.62, 77.47),
@@ -731,8 +732,8 @@ STUBS = {
     ("DS1", "35"): ("L", 17.78, (0, 1), 0),
     ("C4", "2"): ("L", 2.54, (0, 1), 5.08),
     ("C6", "2"): ("straight", 12.7), ("C8", "2"): ("straight", 12.7),
-    ("R2", "1"): ("straight", 17.78),
-    ("R3", "1"): ("straight", 12.7),
+    ("R2", "1"): ("L", 17.78, (0, -1), 15.24),  # up to the east +5V rail
+    ("R3", "1"): ("L", 12.7, (0, -1), 17.78),  # up to the east +5V rail
     ("R6", "1"): ("straight", 7.62), ("R7", "1"): ("L", 0, (0, -1), 22.86),
     ("Q1", "2"): ("L", 5.08, (0, -1), 5.08),
     ("R5", "2"): ("straight", 2.54),
@@ -769,8 +770,11 @@ for _r in ("C28", "C12", "C13", "C14", "C34"):
 for _r in ("C10", "C11"):
     STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 5.08)  # GND south to y=82.55
 # east GND rail sits at y=80.01, 2.54 north of R1's row so nothing overlaps
-for _r in ("C28", "C29", "C12", "C13", "C14", "C32", "C34"):
+# (C32 lives with F1 now and keeps a local GND PWR instead)
+for _r in ("C28", "C29", "C12", "C13", "C14", "C34"):
     STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 2.54)  # GND south to y=80.01
+# C32 GND heads north, clear of the F1/D18 VBUS_FUSED through-wire to its south
+STUBS[("C32", "2")] = ("L", 2.54, (0, -1), 5.08)
 STUBS[("ENC1", "5")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "6")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
@@ -1015,10 +1019,11 @@ def write_schematic():
     _WESTG = {("U3", "2"), ("U3", "5"), ("C10", "2"), ("C11", "2")}
     _westg_ends = []
     _EAST5 = {("U3", "3"), ("U3", "4"), ("C28", "1"), ("C12", "1"),
-              ("C13", "1"), ("C14", "1"), ("C34", "1"), ("R1", "1")}
+              ("C13", "1"), ("C14", "1"), ("C34", "1"),
+              ("R1", "1"), ("R2", "1"), ("R3", "1")}
     _east5_ends = []
     _EASTG = {("C28", "2"), ("C29", "2"), ("C12", "2"), ("C13", "2"),
-              ("C14", "2"), ("C32", "2"), ("C34", "2")}
+              ("C14", "2"), ("C34", "2")}
     _eastg_ends = []
     # C5-C9 column (V0-V4 decoupling): GND pins all face west on one line,
     # so the rail runs straight through them with one PWR at the south end
@@ -1042,6 +1047,8 @@ def write_schematic():
             continue  # taps the C59 rail westward, no stub/PWR of its own
         if (ref, num) == ("C33", "1"):
             continue  # taps U5-1's pin directly (see below), no home stub
+        if (ref, num) == ("C32", "1"):
+            continue  # taps F1-1's stub end directly (see below), no home stub
         if _rk((x, y)) in stubbed:
             assert net == stubbed[_rk((x, y))], f"stacked power pins disagree at {(x, y)}"
             continue
@@ -1154,7 +1161,7 @@ def write_schematic():
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
                           "value": "+3V3", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
-    _east5_ends = sorted(_east5_ends)
+    _east5_ends = sorted(set(_east5_ends))
     if _east5_ends:
         wires.append((_east5_ends, "+5V"))
         _bend = _east5_ends[-1]
@@ -1214,6 +1221,18 @@ def write_schematic():
     _ctap2 = pin_pts[("U5", "1")][:2]
     assert pin_nets[("C33", "1")] == pin_nets[("U5", "1")]
     wires.append(([_ctap0, _ctap1, _ctap2], pin_nets[("C33", "1")]))
+    # C32 (VBUS bulk) taps west straight into F1-1's stub end instead of a
+    # home-run PWR: the cap sits by the fuse it bulks for
+    _fpin = pin_pts[("F1", "1")]
+    _fspec = STUBS.get(("F1", "1"), ("straight", 7.62))
+    assert _fspec[0] == "L"
+    _fk, _fout, _ftdir, _ftlen = _fspec
+    _fcorner = (_fpin[0] + _fpin[2] * _fout, _fpin[1] + _fpin[3] * _fout)
+    _fend = (_fcorner[0] + _ftdir[0] * _ftlen, _fcorner[1] + _ftdir[1] * _ftlen)
+    _c32tap0 = pin_pts[("C32", "1")][:2]
+    assert pin_nets[("C32", "1")] == pin_nets[("F1", "1")]
+    assert abs(_c32tap0[1] - _fend[1]) < 1e-9, "tap must run level into the stub end"
+    wires.append(([_c32tap0, _fend], pin_nets[("C32", "1")]))
 
     pinmap = {_rk((x, y)): n for (x, y, _dx, _dy), n in
               zip([pin_pts[k] for k in pin_nets], [pin_nets[k] for k in pin_nets])}
