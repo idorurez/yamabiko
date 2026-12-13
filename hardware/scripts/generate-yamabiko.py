@@ -714,7 +714,7 @@ NET_VIAS = {
     "LCD_RST": [(231.14, 123.19)],
     "LCD_CS": [(220.98, 120.65), (243.84, 133.35), (243.84, 130.81)],
     "LCD_SI": [(226.06, 115.57)],
-    "BL_PWM": [(231.14, 80.01), (269.24, 80.01)],
+    "BL_PWM": [(231.14, 143.51), (269.24, 143.51)],
     "LCD_CAP1P": [(213.36, 109.22)],
     "LCD_CAP2P": [(213.36, 99.06)],
     "LCD_SCL": [(220.98, 107.95), (228.6, 113.03)],
@@ -731,7 +731,7 @@ STUBS = {
     ("DS1", "35"): ("L", 17.78, (0, 1), 0),
     ("C4", "2"): ("L", 2.54, (0, 1), 5.08),
     ("C6", "2"): ("straight", 12.7), ("C8", "2"): ("straight", 12.7),
-    ("R1", "1"): ("straight", 12.7), ("R2", "1"): ("straight", 17.78),
+    ("R2", "1"): ("straight", 17.78),
     ("R3", "1"): ("straight", 12.7),
     ("R6", "1"): ("straight", 7.62), ("R7", "1"): ("L", 0, (0, -1), 22.86),
     ("Q1", "2"): ("L", 5.08, (0, -1), 5.08),
@@ -758,11 +758,19 @@ for _r in ("C10", "C11", "C12", "C13", "C14", "C15", "C16", "C17", "C18",
     STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 5.08)
 for _p, _d in (("1", (0, -1)), ("2", (0, 1)), ("3", (0, -1)), ("4", (0, -1)), ("5", (0, 1))):
     STUBS[("U3", _p)] = ("L", 5.08, _d, 5.08)
-STUBS[("U3", "3")] = ("L", 7.62, (0, -1), 5.08)  # stagger out from U3.1's corner
+STUBS[("U3", "1")] = ("L", 5.08, (0, -1), 2.54)  # land on the west +3V3 rail
+STUBS[("U3", "3")] = ("L", 7.62, (0, -1), 10.16)  # reach the east +5V rail level
+STUBS[("R1", "1")] = ("L", 12.7, (0, -1), 12.7)  # up to the east +5V rail, no solo PWR
 STUBS[("C27", "2")] = ("L", 5.08, (0, 1), 5.08)  # clear R15.1's x=142.24
-STUBS[("C12", "2")] = ("L", 2.54, (0, -1), 5.08)  # north, clear of BL_A band
-STUBS[("C13", "2")] = ("L", 2.54, (0, -1), 5.08)  # north, clear of R1/R2 stubs
-STUBS[("C28", "2")] = ("L", 2.54, (0, -1), 5.08)  # north, clear of V0/V1 band
+# east +5V rail rides 2.54 north of the west +3V3 rail so both stay clean
+for _r in ("C28", "C12", "C13", "C14", "C34"):
+    STUBS[(_r, "1")] = ("L", 2.54, (0, -1), 7.62)  # +5V north to y=69.85
+# west GND rail sits south at y=82.55, clear of the C-row bodies
+for _r in ("C10", "C11"):
+    STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 5.08)  # GND south to y=82.55
+# east GND rail sits at y=80.01, 2.54 north of R1's row so nothing overlaps
+for _r in ("C28", "C29", "C12", "C13", "C14", "C32", "C34"):
+    STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 2.54)  # GND south to y=80.01
 STUBS[("ENC1", "5")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "6")] = ("straight", 2.54)  # keep PWR east of ENC_PUSH's x=264.16
 STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
@@ -773,11 +781,8 @@ STUBS[("ENC1", "2")] = ("straight", 2.54)  # keep PWR east of ENC_B's x=238.76
 for _r in ("C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"):
     STUBS[(_r, "1")] = ("L", 0, (0, -1), 2.54)  # +3V3 straight up
     STUBS[(_r, "2")] = ("L", 0, (0, 1), 5.08)  # GND straight down
-# C10/C11 row, same treatment: +3V3 stubs already L north, and the GND
-# stubs drop south short so the shared GND rail grazes south of everything.
-# (C33 moved out to U5; its GND stub runs east instead, clear of the VBUS PWR)
-for _r in ("C10", "C11", "C33"):
-    STUBS[(_r, "2")] = ("L", 2.54, (0, 1), 2.54)  # GND south stub, short
+# C10/C11 west GND rail sits at y=82.55 (set above); C33 lives with U5 now,
+# its GND stub runs straight south, clear of U5/R18/R19
 STUBS[("C33", "2")] = ("L", 0, (0, 1), 5.08)  # straight south, clear of U5/R18/R19
 # uniform-orientation (GND down / rails up) stub retunes: move the symbol
 # body off wires it now sits on
@@ -1000,10 +1005,21 @@ def write_schematic():
     # PWR symbol per pin; stub ends join a shared bus with a single PWR each
     _BANK = {"C15", "C16", "C17", "C18", "C19", "C20", "C21", "C25"}
     _bank_ends = {}
-    # C10/C11 row: same treatment, its own pair of rails (C33 lives with
-    # U5 now and taps its pin directly instead)
-    _CROW = {"C10", "C11"}
-    _crow_ends = {}
+    # C-row power, chip-fed: west +3V3 (U3 VOUT + C10/C11/C29 bulk) rides
+    # y=72.39, west GND (U3 GND + C10/C11) rides y=82.55, east +5V (U3 VIN/EN
+    # + C28/C12/C13/C14/C34) rides y=69.85, east GND rides y=80.01. One PWR
+    # per rail instead of one per cap. (C33 lives with U5 and taps its pin.)
+    _WEST3 = {("U3", "1"), ("C10", "1"), ("C11", "1"), ("C29", "1")}
+    _west3_ends = []
+    _WEST3_EXT = (109.22, 72.39)  # west tip so its PWR clears the east +5V rail
+    _WESTG = {("U3", "2"), ("U3", "5"), ("C10", "2"), ("C11", "2")}
+    _westg_ends = []
+    _EAST5 = {("U3", "3"), ("U3", "4"), ("C28", "1"), ("C12", "1"),
+              ("C13", "1"), ("C14", "1"), ("C34", "1"), ("R1", "1")}
+    _east5_ends = []
+    _EASTG = {("C28", "2"), ("C29", "2"), ("C12", "2"), ("C13", "2"),
+              ("C14", "2"), ("C32", "2"), ("C34", "2")}
+    _eastg_ends = []
     # C5-C9 column (V0-V4 decoupling): GND pins all face west on one line,
     # so the rail runs straight through them with one PWR at the south end
     _C59 = {"C5", "C6", "C7", "C8", "C9"}
@@ -1065,11 +1081,21 @@ def write_schematic():
             wires.append((stub, net))
             _bank_ends.setdefault(net, []).append(end)
             continue
-        if ref in _CROW:
-            # same deal for the C10/C11/C33 row, collected separately so its
-            # rails stay on their own levels
+        if (ref, num) in _WEST3:
             wires.append((stub, net))
-            _crow_ends.setdefault(net, []).append(end)
+            _west3_ends.append(end)
+            continue
+        if (ref, num) in _WESTG:
+            wires.append((stub, net))
+            _westg_ends.append(end)
+            continue
+        if (ref, num) in _EAST5:
+            wires.append((stub, net))
+            _east5_ends.append(end)
+            continue
+        if (ref, num) in _EASTG:
+            wires.append((stub, net))
+            _eastg_ends.append(end)
             continue
         if ref in _C59 and net == "GND":
             # C5-C9 GND pins sit on one vertical line already: no stub, the
@@ -1116,23 +1142,34 @@ def write_schematic():
                           "value": "GND", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
 
-    # shared C-row buses: same pattern on the decoupling row's own levels
-    _cbus3v3 = sorted(_crow_ends.get("+3V3", []))
-    _cbusgnd = sorted(_crow_ends.get("GND", []))
-    if _cbus3v3:
-        wires.append((_cbus3v3, "+3V3"))
-        _bend = _cbus3v3[-1]
+    # shared C-row buses: one PWR per rail, each rail lands on its chip feed.
+    # West +3V3 runs west to a tip clear of the east +5V rail so its PWR
+    # never sits on the other rail.
+    _west3_ends = sorted(_west3_ends)
+    if _west3_ends:
+        _west3_ends = [_WEST3_EXT] + _west3_ends
+        wires.append((_west3_ends, "+3V3"))
+        _bend = _west3_ends[0]
         _box, _by = _bend[0], _bend[1] - 2.54
         pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
                           "value": "+3V3", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
-    if _cbusgnd:
-        wires.append((_cbusgnd, "GND"))
-        _bend = _cbusgnd[-1]
-        _box, _by = _bend[0], _bend[1] + 2.54
-        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
-                          "value": "GND", "pos": (_box, _by), "pin": _bend})
+    _east5_ends = sorted(_east5_ends)
+    if _east5_ends:
+        wires.append((_east5_ends, "+5V"))
+        _bend = _east5_ends[-1]
+        _box, _by = _bend[0], _bend[1] - 2.54
+        pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_S",
+                          "value": "+5V", "pos": (_box, _by), "pin": _bend})
         bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
+    for _ends in (sorted(_westg_ends), sorted(_eastg_ends)):
+        if _ends:
+            wires.append((_ends, "GND"))
+            _bend = _ends[-1]
+            _box, _by = _bend[0], _bend[1] + 2.54
+            pwr_insts.append({"ref": f"#PWR{len(pwr_insts) + 1}", "symbol": "PWR_N",
+                              "value": "GND", "pos": (_box, _by), "pin": _bend})
+            bodies[pwr_insts[-1]["ref"]] = (_box - 2.54, _by - 2.54, _box + 2.54, _by + 2.54)
 
     # C5-C9 GND column: pins already share one x, so the rail runs straight
     # through them; the single PWR sits mid-rail clear of the CAP2P via above
